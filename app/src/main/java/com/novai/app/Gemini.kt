@@ -1,6 +1,8 @@
 package com.novai.app
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,11 +67,37 @@ object Gemini {
         fun best(type: String, lite: Boolean) = ok.filter { it.contains("-$type") && it.contains("lite") == lite }
             .maxByOrNull { ver(it) * 10 - (if (it.contains("preview")) 0.5 else 0.0) }
         val r = if (pro) best("pro", false) ?: best("flash", false) ?: best("flash", true)
-                else best("flash", false) ?: best("flash", true) ?: best("pro", false)
+                else best("flash", true) ?: best("flash", false) ?: best("pro", false)
         return r ?: throw GeminiException("Uygun model bulunamadı. Ayarlar'dan model adını elle yaz.")
     }
 
-    suspend fun chat(key: String, model: String, system: String, turns: List<Turn>): String =
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun stream(path: String, key: String, body: String, onChunk: (String) -> Unit): Pair<Int, String> {
+        val c = URL(BASE + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 60000
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("x-goog-api-key", key)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val code = c.responseCode
+        if (code !in 200..299) return code to (c.errorStream?.bufferedReader()?.readText().orEmpty())
+        c.inputStream.bufferedReader().useLines { lines ->
+            for (l in lines) {
+                if (l.startsWith("data:")) {
+                    val j = l.removePrefix("data:").trim()
+                    if (j.isNotEmpty()) onChunk(j)
+                }
+            }
+        }
+        return code to ""
+    }
+
+    /** Cevabı akış halinde alır: onDelta o ana kadarki tüm metinle çağrılır (ana iş parçacığında). */
+    suspend fun chat(key: String, model: String, system: String, turns: List<Turn>,
+                     onDelta: ((String) -> Unit)? = null): String =
         withContext(Dispatchers.IO) {
             if (key.isBlank()) throw GeminiException("Bu API için anahtar yok. Ayarlar'dan ekle.")
             val mdl = resolve(key, model)
@@ -82,16 +110,35 @@ object Gemini {
                 parts.put(JSONObject().put("text", t.text))
                 contents.put(JSONObject().put("role", t.role).put("parts", parts))
             }
-            val body = JSONObject()
-                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-                .put("contents", contents).toString()
-            val (c, s) = net("models/$mdl:generateContent", key, body)
+            val level = if (mdl.contains("pro")) "LOW" else "MINIMAL"
+            fun body(think: Boolean): String {
+                val o = JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+                    .put("contents", contents)
+                if (think) o.put("generationConfig",
+                    JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", level)))
+                return o.toString()
+            }
+            val sb = StringBuilder()
+            fun run(think: Boolean): Pair<Int, String> {
+                sb.clear()
+                return try {
+                    stream("models/$mdl:streamGenerateContent?alt=sse", key, body(think)) { j ->
+                        val parts = runCatching {
+                            JSONObject(j).optJSONArray("candidates")?.optJSONObject(0)
+                                ?.optJSONObject("content")?.optJSONArray("parts")
+                        }.getOrNull()
+                        val n = parts?.length() ?: 0
+                        for (i in 0 until n) sb.append(parts!!.getJSONObject(i).optString("text"))
+                        if (onDelta != null && n > 0) { val snap = sb.toString(); main.post { onDelta(snap) } }
+                    }
+                } catch (e: Exception) { throw GeminiException("İnternete ulaşılamadı: ${e.message}", -1) }
+            }
+            var think = ver(mdl) >= 3.0
+            var (c, s) = run(think)
+            if (c == 400 && think && errMsg(s).contains("thinking", true)) { think = false; val r = run(false); c = r.first; s = r.second }
             if (c != 200) throw GeminiException(errMsg(s), c)
-            val parts = JSONObject(s).optJSONArray("candidates")?.optJSONObject(0)
-                ?.optJSONObject("content")?.optJSONArray("parts")
-            val n = parts?.length() ?: 0
-            (0 until n).joinToString("") { parts!!.getJSONObject(it).optString("text") }
-                .trim().ifEmpty { "(boş cevap)" }
+            sb.toString().trim().ifEmpty { "(boş cevap)" }
         }
 
     fun b64(b: Bitmap): String {

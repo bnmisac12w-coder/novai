@@ -62,7 +62,8 @@ import kotlin.math.*
             ss.msgs.add(Msg(label, "…", false, mc)); val idx = ss.msgs.lastIndex
             scope.launch {
                 try {
-                    val a = Gemini.chat(key, model, sys(label), (h + Turn("user", t)).takeLast(16))
+                    val a = Gemini.chat(key, model, sys(label), (h + Turn("user", t)).takeLast(16),
+                        onDelta = { d -> ss.msgs[idx] = Msg(label, d, false, mc) })
                     h.add(Turn("user", t)); h.add(Turn("model", a)); ss.msgs[idx] = Msg(label, a, false, mc)
                 } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false, mc) }
             }

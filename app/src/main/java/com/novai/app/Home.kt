@@ -123,9 +123,13 @@ import kotlin.math.*
         val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
         scope.launch {
             try {
-                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active)), (ss.hist + turn).takeLast(12))
+                var li = -1
+                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active)),
+                    (ss.hist + turn).takeLast(12),
+                    onDelta = { t -> if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t })
                 ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))
-                ss.lines.add(false to a); state = 0
+                if (li < 0) ss.lines.add(false to a) else ss.lines[li] = false to a
+                state = 0
                 if (p.speak) v.say(a, { state = 2 }, { state = 0 })
             } catch (e: Exception) { ss.lines.add(false to "⚠ " + (e.message ?: "Hata")); state = 0 }
         }
