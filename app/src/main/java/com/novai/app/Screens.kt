@@ -47,6 +47,7 @@ import kotlin.math.*
 @Composable fun Chat(p: Prefs, ss: Sess, v: Voice, acc: Color, back: () -> Unit) {
     var mode by remember { mutableStateOf("A") }
     var input by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ls = rememberLazyListState()
     val list = if (mode == "G") ss.group else ss.msgs
@@ -61,19 +62,23 @@ import kotlin.math.*
         }
         input = ""; ss.msgs.add(Msg("Sen", t, true)); History.log("chat", "Sen", t, true)
         val slots = if (mode == "AB") listOf("A", "B") else listOf(mode)
-        slots.forEach { s ->
-            val h = ss.chat.getValue(s)
-            val key = if (s == "A") p.keyA else p.keyB
-            val model = if (s == "A") p.modelA else p.modelB
-            val label = p.nameOf(s); val mc = p.colorOf(s)
-            ss.msgs.add(Msg(label, "…", false, mc)); val idx = ss.msgs.lastIndex
-            scope.launch {
+        scope.launch {
+            var prev = ""
+            for (s in slots) {
+                val h = ss.chat.getValue(s)
+                val label = p.nameOf(s); val mc = p.colorOf(s)
+                val other = p.nameOf(if (s == "A") "B" else "A")
+                ss.msgs.add(Msg(label, "…", false, mc)); val idx = ss.msgs.lastIndex
+                val ask = if (prev.isEmpty()) t else t + "\n\n[$other bu mesaja şöyle cevap verdi: $prev]\n" +
+                    "Önce $other'ın cevabını düşün: katılıyorsan kısaca söyle, eksik ya da yanlış bulduğun yeri düzelt, kendi bakış açını ekle. Aynı şeyleri tekrar etme."
                 try {
-                    val a = Gemini.chat(key, model, sys(label, p.traitOf(s)), (h + Turn("user", t)).takeLast(16),
+                    val a = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(label, p.traitOf(s)), (h + Turn("user", ask)).takeLast(16),
                         onDelta = { d -> ss.msgs[idx] = Msg(label, cleanReply(d), false, mc) })
                     val shown = Mem.absorb(a)
-                    h.add(Turn("user", t)); h.add(Turn("model", shown)); ss.msgs[idx] = Msg(label, shown, false, mc)
+                    if (s == slots.first()) Actions.runAll(ctx, a).forEach { ss.msgs.add(Msg("Sistem", "› $it", false, mc)) }
+                    h.add(Turn("user", ask)); h.add(Turn("model", shown)); ss.msgs[idx] = Msg(label, shown, false, mc)
                     History.log("chat", label, shown, false)
+                    prev = shown
                 } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false, mc) }
             }
         }
@@ -150,8 +155,8 @@ suspend fun groupTurn(p: Prefs, ss: Sess, v: Voice, s: String, forced: Boolean):
     val empty = ss.group.isEmpty()
     val ask = "Bu WhatsApp tarzı 3 kişilik bir grup: sen ($me), $other ve Kullanıcı. " +
         (if (empty) "Konuşma henüz başlamadı.\n" else "Şu ana kadarki konuşma:\n$log\n") +
-        (if (forced || empty) "\nSıra sende: grupta kısa bir mesaj yaz (1-2 cümle)."
-         else "\nCanın isterse $other'a ya da Kullanıcı'ya kısa bir mesaj yaz (1-2 cümle). Söyleyecek bir şeyin yoksa sadece SESSİZ yaz.") +
+        (if (forced || empty) "\nSıra sende. Önce $other'ın ve Kullanıcı'nın son mesajlarını düşün, sonra buna göre grupta kısa bir mesaj yaz (1-2 cümle)."
+         else "\nÖnce son mesajları düşün. Canın isterse $other'a ya da Kullanıcı'ya kısa bir mesaj yaz (1-2 cümle). Söyleyecek bir şeyin yoksa sadece SESSİZ yaz.") +
         " Sadece mesajın metnini yaz, başına ad ekleme."
     return try {
         var t = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(me, p.traitOf(s)), listOf(Turn("user", ask)))

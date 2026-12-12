@@ -146,6 +146,7 @@ import kotlin.math.*
                         flush(t, false)
                     })
                 val shown = Mem.absorb(a)
+                Actions.runAll(ctx, a).forEach { ss.lines.add(false to "› $it") }
                 for (i in ss.hist.indices) { val h = ss.hist[i]; if (h.image != null) ss.hist[i] = Turn(h.role, h.text) }
                 ss.hist.add(turn); ss.hist.add(Turn("model", shown))
                 if (li < 0) ss.lines.add(false to shown) else ss.lines[li] = false to shown
