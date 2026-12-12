@@ -13,6 +13,8 @@
     </queries>
     <application
         android:label="Novai"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.Novai"
         android:allowBackup="false"
         android:supportsRtl="false">
