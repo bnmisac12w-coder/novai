@@ -115,22 +115,32 @@ import kotlin.math.*
     var menu by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     val col = if (state == 1) WARN else acc
+    LaunchedEffect(p.active) { runCatching { Gemini.resolve(p.keyOf(p.active), p.modelOf(p.active)) } }
 
     fun ask(q: String, img: String? = null) {
         if (q.isBlank() && img == null) return
         ss.lines.add(true to q.ifBlank { "📷 Resim" })
-        state = 1
+        state = 1; v.reset()
+        var spoken = 0
+        fun flush(text: String, final: Boolean) {
+            if (!p.speak) return
+            val from = spoken.coerceAtMost(text.length)
+            val tail = text.substring(from)
+            val end = if (final) tail.length
+                else Regex("""[.!?]\s|\n""").findAll(tail).lastOrNull()?.range?.last?.plus(1) ?: 0
+            if (end > 0) { v.add(tail.substring(0, end), { state = 2 }, { state = 0 }); spoken = from + end }
+        }
         val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
         scope.launch {
             try {
                 var li = -1
                 val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active)),
                     (ss.hist + turn).takeLast(12),
-                    onDelta = { t -> if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t })
+                    onDelta = { t -> if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t; flush(t, false) })
                 ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))
                 if (li < 0) ss.lines.add(false to a) else ss.lines[li] = false to a
-                state = 0
-                if (p.speak) v.say(a, { state = 2 }, { state = 0 })
+                flush(a, true)
+                if (!p.speak || a.isBlank()) state = 0
             } catch (e: Exception) { ss.lines.add(false to "⚠ " + (e.message ?: "Hata")); state = 0 }
         }
     }

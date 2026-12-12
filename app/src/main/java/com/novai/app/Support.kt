@@ -67,6 +67,24 @@ class Voice(private val ctx: Context) {
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "nova")
     }
 
+    private var pending = 0
+    fun reset() { tts?.stop(); pending = 0 }
+
+    /** Metni sıraya ekler; önceki cümle bitince okur. */
+    fun add(t: String, started: () -> Unit, idle: () -> Unit) {
+        val clean = t.replace(Regex("[*#`_>]"), "").trim()
+        if (clean.isEmpty()) return
+        pending++
+        tts?.language = Locale("tr", "TR")
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { started() }
+            override fun onDone(utteranceId: String?) { pending--; if (pending <= 0) idle() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { pending--; if (pending <= 0) idle() }
+        })
+        tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, "n" + System.nanoTime())
+    }
+
     fun stopSpeak() { tts?.stop() }
 
     /** Ana iş parçacığında çağır. onEnd(hata) : hata null ise sorun yok. */
