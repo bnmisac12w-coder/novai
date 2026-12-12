@@ -48,8 +48,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         voice = Voice(this)
+        History.init(this); Mem.init(this)
         val p = Prefs(this)
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { App(p, voice) } }
     }
     override fun onDestroy() { voice.close(); super.onDestroy() }
 }
+

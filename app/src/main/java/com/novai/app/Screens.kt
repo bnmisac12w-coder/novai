@@ -50,16 +50,16 @@ import kotlin.math.*
     val scope = rememberCoroutineScope()
     val ls = rememberLazyListState()
     val list = if (mode == "G") ss.group else ss.msgs
-    LaunchedEffect(list.size, mode) { if (list.isNotEmpty()) ls.animateScrollToItem(list.lastIndex) }
+    LaunchedEffect(list.size, mode) { ls.scrollToItem(0) }
 
     fun send() {
         val t = input.trim(); if (t.isEmpty()) return
         if (mode == "G") {
-            input = ""; ss.group.add(Msg("Kullanıcı", t, true))
+            input = ""; ss.group.add(Msg("Kullanıcı", t, true)); History.log("grup", "Kullanıcı", t, true)
             scope.launch { groupTurn(p, ss, v, "A", true); groupTurn(p, ss, v, "B", true) }
             return
         }
-        input = ""; ss.msgs.add(Msg("Sen", t, true))
+        input = ""; ss.msgs.add(Msg("Sen", t, true)); History.log("chat", "Sen", t, true)
         val slots = if (mode == "AB") listOf("A", "B") else listOf(mode)
         slots.forEach { s ->
             val h = ss.chat.getValue(s)
@@ -70,8 +70,10 @@ import kotlin.math.*
             scope.launch {
                 try {
                     val a = Gemini.chat(key, model, sys(label, p.traitOf(s)), (h + Turn("user", t)).takeLast(16),
-                        onDelta = { d -> ss.msgs[idx] = Msg(label, d, false, mc) })
-                    h.add(Turn("user", t)); h.add(Turn("model", a)); ss.msgs[idx] = Msg(label, a, false, mc)
+                        onDelta = { d -> ss.msgs[idx] = Msg(label, cleanReply(d), false, mc) })
+                    val shown = Mem.absorb(a)
+                    h.add(Turn("user", t)); h.add(Turn("model", shown)); ss.msgs[idx] = Msg(label, shown, false, mc)
+                    History.log("chat", label, shown, false)
                 } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false, mc) }
             }
         }
@@ -92,8 +94,8 @@ import kotlin.math.*
             Switch(ss.auto, { ss.auto = it })
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), state = ls,
-            contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(list) { m ->
+            reverseLayout = true, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(list.asReversed()) { m ->
                 Box(Modifier.fillMaxWidth(), if (m.me) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
                         .background(if (m.me) Color(0xFF16402D) else CARD).padding(12.dp)) {
@@ -105,7 +107,7 @@ import kotlin.math.*
         }
         Row(Modifier.padding(14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Field(input, { input = it }, "Mesaj yaz...", acc, Modifier.weight(1f), send = { send() })
-            RoundBtn("➤", acc, true) { send() }
+            RoundBtn("send", acc, true) { send() }
         }
     }
 }
@@ -118,7 +120,9 @@ import kotlin.math.*
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
                     .border(1.dp, LINE, RoundedCornerShape(20.dp)).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        T(m.ic + "  " + m.name, 17, TX, bold = true, mod = Modifier.weight(1f))
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Ic(m.ic, acc, 22.dp); Spacer(Modifier.width(10.dp)); T(m.name, 17, TX, bold = true)
+                        }
                         T(if (m.on) "Aktif" else "Yakında", 12, if (m.on) acc else WARN)
                     }
                     T("Nerede iyi: " + m.strengths, 14, acc, mod = Modifier.padding(top = 8.dp))
@@ -153,8 +157,9 @@ suspend fun groupTurn(p: Prefs, ss: Sess, v: Voice, s: String, forced: Boolean):
         var t = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(me, p.traitOf(s)), listOf(Turn("user", ask)))
         if (!forced && !empty && t.trim().uppercase().startsWith("SESS")) 1
         else {
-            t = t.removePrefix("$me:").trim()
+            t = Mem.absorb(t.removePrefix("$me:").trim())
             ss.group.add(Msg(me, t, false, p.colorOf(s)))
+            History.log("grup", me, t, false)
             if (p.speak) v.add(t, p.voiceOf(s), p.keyOf(s), p.gvoice, {}, {})
             0
         }
@@ -223,6 +228,8 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp), Arrangement.spacedBy(14.dp)) {
             SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, vA, { vA = it }, kA, { kA = it }, mA, { mA = it })
             SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, vB, { vB = it }, kB, { kB = it }, mB, { mB = it })
+            HistoryCard(acc)
+            MemoryCard(acc)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Cevapları sesli oku", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.speak, { p.speak = it; p.save() })
@@ -231,6 +238,7 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
                 T("Gemini sesleri (daha doğal)", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.gvoice, { p.gvoice = it; p.save() })
             }
+            if (Status.tts.isNotEmpty()) T(Status.tts, 12, MU)
             Btn("Kaydet", acc) {
                 p.keyA = Gemini.clean(kA); p.keyB = Gemini.clean(kB)
                 p.modelA = mA.trim().ifEmpty { "oto-flash" }; p.modelB = mB.trim().ifEmpty { "oto-flash" }
@@ -241,7 +249,36 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
             if (saved.isNotEmpty()) T(saved, 13, MU)
             T("Anahtarlar yalnızca bu telefonun Anahtar Deposu'nda saklanır.", 12, MU)
             Btn(if (confirm) "Emin misin? Tekrar dokun" else "Anahtarları ve verileri sil", WARN, true) {
-                if (confirm) { p.wipe(); wiped() } else confirm = true
+                if (confirm) { p.wipe(); History.wipeAll(); Mem.wipe(); wiped() } else confirm = true
+            }
+        }
+    }
+}
+
+@Composable fun HistoryCard(acc: Color) {
+    val live = History.live(); val trash = History.trash()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
+        .border(1.dp, LINE, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(8.dp)) {
+        T("SOHBET GEÇMİŞİ", 12, acc, 3f, true)
+        T("Son 30 gün: ${live.size} mesaj telefonda kayıtlı.", 14)
+        live.takeLast(5).forEach { T("${it.who}: ${it.text.take(70)}", 13, MU) }
+        if (live.isNotEmpty()) Btn("Hepsini sil", WARN, true) { History.deleteAll() }
+        if (trash.isNotEmpty()) {
+            T("${trash.size} silinmiş mesaj var. 1 gün içinde geri alabilirsin, sonra kalıcı silinir.", 12, MU)
+            Btn("Silinenleri geri al", acc, true) { History.restoreAll() }
+        }
+    }
+}
+
+@Composable fun MemoryCard(acc: Color) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
+        .border(1.dp, LINE, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(6.dp)) {
+        T("KİŞİSEL BİLGİLER", 12, acc, 3f, true)
+        if (Mem.facts.isEmpty()) T("Henüz bir şey öğrenmedim. Kendinden bahsettikçe burada birikir.", 13, MU)
+        Mem.facts.toList().forEach { f ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(f, 14, TX, mod = Modifier.weight(1f))
+                Box(Modifier.clickable { Mem.remove(f) }.padding(8.dp)) { Ic("close", MU, 18.dp) }
             }
         }
     }

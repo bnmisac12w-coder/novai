@@ -172,13 +172,14 @@ object Gemini {
         if (System.currentTimeMillis() < ttsBlockedUntil) return null
         try {
             val model = ttsModel(key)
-            if (model == null) { ttsBlockedUntil = System.currentTimeMillis() + 60000; return null }
+            if (model == null) { ttsBlockedUntil = System.currentTimeMillis() + 45000; Status.tts = "Gemini ses modeli bulunamadı, telefon sesi kullanılıyor."; return null }
             var r = call("models/$model:generateContent", key, ttsBody(voice, text, false))
             if (r.first == 400) r = call("models/$model:generateContent", key, ttsBody(voice, text, true))
-            if (r.first != 200) { ttsBlockedUntil = System.currentTimeMillis() + 60000; return null }
+            if (r.first != 200) { ttsBlockedUntil = System.currentTimeMillis() + 45000; Status.tts = "Gemini sesi çalışmadı (${r.first}): ${errMsg(r.second).take(90)}. Bir süre telefon sesi kullanılacak."; return null }
             val inl = JSONObject(r.second).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
                 ?.optJSONArray("parts")?.optJSONObject(0)?.optJSONObject("inlineData") ?: return null
             val rate = Regex("rate=(\\d+)").find(inl.optString("mimeType"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+            Status.tts = "Gemini sesi çalışıyor."
             return Pcm(rate, Base64.decode(inl.optString("data"), Base64.DEFAULT))
         } catch (e: Exception) { return null }
     }

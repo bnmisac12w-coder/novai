@@ -58,17 +58,24 @@ val VOICE_LABELS = listOf("Kadın 1", "Kadın 2", "Erkek 1", "Erkek 2")
 
 class Mdl(val name: String, val ic: String, val on: Boolean, val strengths: String, val desc: String, val gem: String)
 val CATALOG = listOf(
-    Mdl("Nova Sohbet", "💬", true, "Günlük konuşma, hızlı soru-cevap, mesaj yazma, çeviri.", "Hızlı ve ucuz. Ana ekran bununla açılır.", "oto-flash"),
-    Mdl("Nova Derin", "🧠", true, "Zor sorular, ödev, uzun metin analizi, kod yazma, planlama.", "Daha yavaş ama daha akıllı.", "oto-pro"),
-    Mdl("Nova Ses", "🎙", true, "Eller serbest konuşma, araba kullanırken kısa sesli cevaplar.", "Telefonun konuşma tanıma ve seslendirmesiyle çalışır.", "oto-flash"),
-    Mdl("Nova Göz", "📷", true, "Fotoğraftan yazı okuma, nesne tanıma, soru çözme.", "Kamera veya galeriden resim gönder.", "oto-flash"),
-    Mdl("Nova Nota", "🎵", false, "Ruh haline göre şarkı önerisi, çal/durdur komutları.", "Müzik uygulamasını kontrol eder.", "oto-flash"),
-    Mdl("Nova Eller", "🤖", false, "Uygulama açma, ayar değiştirme, arka planda iş yapma.", "Erişilebilirlik Servisi gerektirir.", "oto-pro"),
-    Mdl("Nova Köprü", "💻", false, "Bilgisayarda uygulama açma, dosya bulma, takvim.", "QR ile telefon-bilgisayar eşleşmesi.", "oto-flash"),
-    Mdl("Nova Anı", "📒", false, "Seni tanıması: adın, tercihlerin, tekrarlayan işlerin.", "Veriler yalnızca cihazda kalır.", "oto-flash"))
+    Mdl("Nova Sohbet", "chat", true, "Günlük konuşma, hızlı soru-cevap, mesaj yazma, çeviri.", "Hızlı ve ucuz. Ana ekran bununla açılır.", "oto-flash"),
+    Mdl("Nova Derin", "spark", true, "Zor sorular, ödev, uzun metin analizi, kod yazma, planlama.", "Daha yavaş ama daha akıllı.", "oto-pro"),
+    Mdl("Nova Ses", "mic", true, "Eller serbest konuşma, araba kullanırken kısa sesli cevaplar.", "Telefonun konuşma tanıma ve seslendirmesiyle çalışır.", "oto-flash"),
+    Mdl("Nova Göz", "camera", true, "Fotoğraftan yazı okuma, nesne tanıma, soru çözme.", "Kamera veya galeriden resim gönder.", "oto-flash"),
+    Mdl("Nova Nota", "note", false, "Ruh haline göre şarkı önerisi, çal/durdur komutları.", "Müzik uygulamasını kontrol eder.", "oto-flash"),
+    Mdl("Nova Eller", "gear", false, "Uygulama açma, ayar değiştirme, arka planda iş yapma.", "Erişilebilirlik Servisi gerektirir.", "oto-pro"),
+    Mdl("Nova Köprü", "laptop", false, "Bilgisayarda uygulama açma, dosya bulma, takvim.", "QR ile telefon-bilgisayar eşleşmesi.", "oto-flash"),
+    Mdl("Nova Anı", "book", false, "Seni tanıması: adın, tercihlerin, tekrarlayan işlerin.", "Veriler yalnızca cihazda kalır.", "oto-flash"))
 
-fun sys(chip: String, trait: String = "") = "Sen $chip, kullanıcının telefonundaki Türkçe asistansın. Kendini $chip olarak tanıt. $trait " +
-    "Kısa, net ve samimi cevap ver. Telefonu veya uygulamaları kontrol edemediğini gerekirse dürüstçe söyle."
+fun cleanReply(t: String) = t.substringBefore("[[").trimEnd()
+
+fun sys(chip: String, trait: String = ""): String {
+    val mem = if (Mem.facts.isEmpty()) "" else " Kullanıcı hakkında bildiklerin: ${Mem.facts.joinToString("; ")}."
+    return "Sen $chip, kullanıcının telefonundaki Türkçe asistansın. Kendini $chip olarak tanıt. $trait " +
+        "Kısa, net ve samimi cevap ver. Emoji kullanma. Telefonu veya uygulamaları kontrol edemediğini gerekirse dürüstçe söyle." + mem +
+        " Kullanıcı kendisiyle ilgili kalıcı bir kişisel bilgi söylerse (adı, yaşı, şehri, işi, ailesi, sevdikleri, alışkanlıkları gibi) " +
+        "cevabının en sonuna, ayrı satırda [[HAFIZA: kısa bilgi]] ekle. Başka hiçbir zaman ekleme ve bu etiketten bahsetme."
+}
 
 class Msg(val who: String, val text: String, val me: Boolean, val col: Color = Color.Unspecified)
 class Sess {

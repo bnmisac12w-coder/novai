@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -77,13 +79,13 @@ import kotlin.math.*
 @Composable fun RoundBtn(label: String, acc: Color, filled: Boolean = false, on: () -> Unit) {
     Box(Modifier.size(52.dp).clip(CircleShape).background(if (filled) acc else Color.Transparent)
         .border(1.dp, if (filled) acc else LINE, CircleShape).clickable(onClick = on), Alignment.Center) {
-        T(label, 20, if (filled) Color(0xFF04130B) else TX)
+        Ic(label, if (filled) Color(0xFF04130B) else TX, 24.dp)
     }
 }
 
 @Composable fun Top(title: String, acc: Color, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        T("‹", 30, acc, mod = Modifier.clickable(onClick = back).padding(end = 14.dp))
+        Box(Modifier.clickable(onClick = back).padding(end = 14.dp)) { Ic("back", acc, 28.dp) }
         T(title, 20, TX, 4f, true)
     }
 }
@@ -122,5 +124,55 @@ import kotlin.math.*
         }
         drawArc(color, rot, 70f, false, Offset(c.x - r * .95f, c.y - r * .95f), Size(r * 1.9f, r * 1.9f),
             style = Stroke(7f, cap = StrokeCap.Round))
+    }
+}
+
+
+
+/** Çizilmiş vektör ikonlar (emoji yok). */
+@Composable fun Ic(n: String, c: Color, sz: Dp = 24.dp) {
+    Canvas(Modifier.size(sz)) {
+        val k = size.minDimension / 24f
+        val st = Stroke(2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val fl = androidx.compose.ui.graphics.drawscope.Fill
+        fun o(x: Float, y: Float) = Offset(x * k, y * k)
+        fun line(a: Float, b: Float, x: Float, y: Float) = drawLine(c, o(a, b), o(x, y), 2f * k, StrokeCap.Round)
+        fun pl(vararg p: Float, close: Boolean = false, fill: Boolean = false) {
+            val path = Path(); path.moveTo(p[0] * k, p[1] * k)
+            var i = 2
+            while (i < p.size) { path.lineTo(p[i] * k, p[i + 1] * k); i += 2 }
+            if (close) path.close()
+            drawPath(path, c, style = if (fill) fl else st)
+        }
+        fun rr(x: Float, y: Float, w: Float, h: Float, r: Float, fill: Boolean = false) =
+            drawRoundRect(c, o(x, y), Size(w * k, h * k), CornerRadius(r * k), style = if (fill) fl else st)
+        fun ci(x: Float, y: Float, r: Float, fill: Boolean = false) =
+            drawCircle(c, r * k, o(x, y), style = if (fill) fl else st)
+        when (n) {
+            "mic" -> { rr(9f, 3f, 6f, 11f, 3f); drawArc(c, 0f, 180f, false, o(6f, 7f), Size(12f * k, 10f * k), style = st); line(12f, 17f, 12f, 21f); line(9f, 21f, 15f, 21f) }
+            "stop" -> rr(7f, 7f, 10f, 10f, 2f, true)
+            "camera" -> { rr(3f, 7f, 18f, 12f, 3f); ci(12f, 13f, 3.5f); pl(9f, 7f, 10.5f, 4.5f, 13.5f, 4.5f, 15f, 7f) }
+            "image" -> { rr(3f, 4f, 18f, 16f, 3f); ci(9f, 10f, 1.6f, true); pl(4f, 18f, 10f, 12.5f, 14f, 16.5f, 17f, 13.5f, 20f, 17f) }
+            "send" -> pl(3f, 4f, 21f, 12f, 3f, 20f, 7f, 12f, close = true, fill = true)
+            "gear" -> {
+                ci(12f, 12f, 6f); ci(12f, 12f, 2.4f)
+                for (i in 0 until 8) {
+                    val a = i * PI.toFloat() / 4f
+                    line(12f + 6f * cos(a), 12f + 6f * sin(a), 12f + 9f * cos(a), 12f + 9f * sin(a))
+                }
+            }
+            "chat" -> { rr(3f, 4f, 18f, 12f, 3f); pl(8f, 16f, 8f, 20.5f, 12.5f, 16f) }
+            "grid" -> { rr(4f, 4f, 6f, 6f, 1.5f); rr(14f, 4f, 6f, 6f, 1.5f); rr(4f, 14f, 6f, 6f, 1.5f); rr(14f, 14f, 6f, 6f, 1.5f) }
+            "back" -> pl(15f, 5f, 8f, 12f, 15f, 19f)
+            "down" -> pl(6f, 9f, 12f, 15f, 18f, 9f)
+            "trash" -> { line(4f, 7f, 20f, 7f); pl(9f, 7f, 9f, 4f, 15f, 4f, 15f, 7f); pl(6f, 7f, 7f, 20f, 17f, 20f, 18f, 7f) }
+            "spark" -> pl(12f, 3f, 14f, 10f, 21f, 12f, 14f, 14f, 12f, 21f, 10f, 14f, 3f, 12f, 10f, 10f, close = true)
+            "note" -> { ci(8f, 18f, 3f, true); line(11f, 18f, 11f, 5f); pl(11f, 5f, 18f, 7f) }
+            "laptop" -> { rr(5f, 5f, 14f, 10f, 2f); line(2f, 19f, 22f, 19f) }
+            "book" -> { rr(5f, 4f, 14f, 16f, 2f); line(9f, 4f, 9f, 20f) }
+            "person" -> { ci(12f, 8f, 3.5f); drawArc(c, 180f, 180f, false, o(5f, 14f), Size(14f * k, 12f * k), style = st) }
+            "close" -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
+            else -> {}
+        }
     }
 }

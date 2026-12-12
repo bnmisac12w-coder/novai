@@ -120,7 +120,9 @@ import kotlin.math.*
 
     fun ask(q: String, img: String? = null) {
         if (q.isBlank() && img == null) return
-        ss.lines.add(true to q.ifBlank { "📷 Resim" })
+        val sl = p.active
+        ss.lines.add(true to q.ifBlank { "[Görsel]" })
+        History.log("home", "Sen", q.ifBlank { "[Görsel]" }, true)
         state = 1; v.reset()
         var spoken = 0
         fun flush(text: String, final: Boolean) {
@@ -128,20 +130,28 @@ import kotlin.math.*
             val from = spoken.coerceAtMost(text.length)
             val tail = text.substring(from)
             val end = if (final) tail.length
+                else if (tail.length < (if (from == 0) 1 else 150)) 0
                 else Regex("""[.!?]\s|\n""").findAll(tail).lastOrNull()?.range?.last?.plus(1) ?: 0
-            if (end > 0) { v.add(tail.substring(0, end), p.voiceOf(p.active), p.keyOf(p.active), p.gvoice, { state = 2 }, { state = 0 }); spoken = from + end }
+            if (end > 0) { v.add(tail.substring(0, end), p.voiceOf(sl), p.keyOf(sl), p.gvoice, { state = 2 }, { state = 0 }); spoken = from + end }
         }
-        val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
+        val prompt = q.ifBlank { "Bu görseli incele: içinde ne olduğunu 1-2 cümleyle özetle (yazı varsa oku), sonra bu görselle ne yapmak istediğimi sor." }
+        val turn = Turn("user", prompt, img)
         scope.launch {
             try {
                 var li = -1
-                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active), p.traitOf(p.active)),
-                    (ss.hist + turn).takeLast(12),
-                    onDelta = { t -> if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t; flush(t, false) })
-                ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))
-                if (li < 0) ss.lines.add(false to a) else ss.lines[li] = false to a
-                flush(a, true)
-                if (!p.speak || a.isBlank()) state = 0
+                val a = Gemini.chat(p.keyOf(sl), p.modelOf(sl), sys(p.nameOf(sl), p.traitOf(sl)), (ss.hist + turn).takeLast(12),
+                    onDelta = { t0 ->
+                        val t = cleanReply(t0)
+                        if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t
+                        flush(t, false)
+                    })
+                val shown = Mem.absorb(a)
+                for (i in ss.hist.indices) { val h = ss.hist[i]; if (h.image != null) ss.hist[i] = Turn(h.role, h.text) }
+                ss.hist.add(turn); ss.hist.add(Turn("model", shown))
+                if (li < 0) ss.lines.add(false to shown) else ss.lines[li] = false to shown
+                History.log("home", p.nameOf(sl), shown, false)
+                flush(shown, true)
+                if (!p.speak || shown.isBlank()) state = 0
             } catch (e: Exception) { ss.lines.add(false to "⚠ " + (e.message ?: "Hata")); state = 0 }
         }
     }
@@ -166,7 +176,10 @@ import kotlin.math.*
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
-                T(p.nameOf(p.active).chunked(1).joinToString(" ") + "  ⌄", 22, acc, 4f, true, Modifier.clickable { menu = true })
+                Row(Modifier.clickable { menu = true }, verticalAlignment = Alignment.CenterVertically) {
+                    T(p.nameOf(p.active).chunked(1).joinToString(" "), 22, acc, 4f, true)
+                    Spacer(Modifier.width(8.dp)); Ic("down", acc, 20.dp)
+                }
                 DropdownMenu(menu, { menu = false }) {
                     listOf("A", "B").forEach { c ->
                         DropdownMenuItem(text = { T(p.nameOf(c), 16, p.colorOf(c), 3f, true) },
@@ -175,9 +188,9 @@ import kotlin.math.*
                 }
             }
             Spacer(Modifier.weight(1f))
-            T("💬", 22, mod = Modifier.clickable { go(Scr.Chat) }.padding(8.dp))
-            T("▦", 22, mod = Modifier.clickable { go(Scr.Models) }.padding(8.dp))
-            T("⚙", 22, mod = Modifier.clickable { go(Scr.Set) }.padding(8.dp))
+            Box(Modifier.clickable { go(Scr.Chat) }.padding(8.dp)) { Ic("chat", TX, 24.dp) }
+            Box(Modifier.clickable { go(Scr.Models) }.padding(8.dp)) { Ic("grid", TX, 24.dp) }
+            Box(Modifier.clickable { go(Scr.Set) }.padding(8.dp)) { Ic("gear", TX, 24.dp) }
         }
         Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(280.dp)) }
         val label = when { state == 1 -> "DÜŞÜNÜYOR"; state == 2 -> "KONUŞUYOR"; listening -> "DİNLİYOR"; else -> "HAZIR" }
@@ -190,10 +203,10 @@ import kotlin.math.*
             }
         }
         Row(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            RoundBtn("🖼", acc) { gal.launch("image/*") }
+            RoundBtn("image", acc) { gal.launch("image/*") }
             Field(text, { text = it }, "Yaz...", acc, Modifier.weight(1f), send = { val q = text; text = ""; ask(q) })
-            RoundBtn("📷", acc) { cam.launch(null) }
-            RoundBtn(if (listening) "⏹" else "🎙", acc, listening) {
+            RoundBtn("camera", acc) { cam.launch(null) }
+            RoundBtn(if (listening) "stop" else "mic", acc, listening) {
                 if (listening) v.stopListen()
                 else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListen()
                 else perm.launch(Manifest.permission.RECORD_AUDIO)

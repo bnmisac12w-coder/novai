@@ -21,6 +21,8 @@ import java.util.Locale
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 
+object Status { var tts by mutableStateOf("") }
+
 class Prefs(ctx: Context) {
     private val sp: SharedPreferences = try {
         EncryptedSharedPreferences.create(
@@ -118,8 +120,13 @@ class Voice(private val ctx: Context) {
         val id = "f" + System.nanoTime()
         val l = CountDownLatch(1)
         latches[id] = l
-        tts?.setPitch(when (voice) { 0 -> 1.25f; 1 -> 1.05f; 2 -> 0.85f; else -> 0.7f })
-        tts?.language = Locale("tr", "TR")
+        try {
+            val vs = tts?.voices?.filter { it.locale.language == "tr" }
+                ?.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.name }) ?: emptyList()
+            if (vs.isNotEmpty()) tts?.voice = vs[voice % vs.size]
+        } catch (e: Exception) { }
+        tts?.setPitch(when (voice) { 0 -> 1.1f; 1 -> 1.0f; 2 -> 0.92f; else -> 0.85f })
+        tts?.setSpeechRate(1.0f)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
         l.await(60, TimeUnit.SECONDS)
         latches.remove(id)
@@ -127,7 +134,7 @@ class Voice(private val ctx: Context) {
 
     /** Metni sıraya ekler. Gemini sesi olmazsa telefonun sesine düşer. */
     fun add(t: String, voice: Int, key: String, gemini: Boolean, started: () -> Unit, idle: () -> Unit) {
-        val clean = t.replace(Regex("[*#`_>]"), "").trim()
+        val clean = t.replace(Regex("[\\p{So}\\p{Cs}\\p{Sk}\\u200D\\uFE0F\\u20E3*#`_>~]"), "").replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) return
         cbStart = started; cbIdle = idle
         pending.incrementAndGet()
