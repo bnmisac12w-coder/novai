@@ -45,25 +45,28 @@ import kotlin.math.*
 
 val BG = Color(0xFF060B09); val CARD = Color(0xFF0F1A16); val LINE = Color(0xFF1F3A2F)
 val TX = Color(0xFFE8F3EE); val MU = Color(0xFF7F9A8F); val WARN = Color(0xFFFFAB3D)
-val CHIPS = linkedMapOf(
-    "ALPAI" to Color(0xFF5CC8FF), "ASENA" to Color(0xFFFFB347),
-    "OMEGA" to Color(0xFFFF4D4D), "NOVA" to Color(0xFF7DFFB3))
+val PALETTE = listOf("Mavi" to Color(0xFF5CC8FF), "Turuncu" to Color(0xFFFFB347),
+    "Kırmızı" to Color(0xFFFF4D4D), "Yeşil" to Color(0xFF7DFFB3))
+fun Prefs.nameOf(s: String) = if (s == "A") nameA else nameB
+fun Prefs.colorOf(s: String) = PALETTE[(if (s == "A") colA else colB).coerceIn(0, 3)].second
+fun Prefs.keyOf(s: String) = if (s == "A") keyA else keyB
+fun Prefs.modelOf(s: String) = if (s == "A") modelA else modelB
 
 class Mdl(val name: String, val ic: String, val on: Boolean, val strengths: String, val desc: String, val gem: String)
 val CATALOG = listOf(
-    Mdl("Nova Sohbet", "💬", true, "Günlük konuşma, hızlı soru-cevap, mesaj yazma, çeviri.", "Hızlı ve ucuz. Ana ekran bununla açılır.", "gemini-2.5-flash"),
-    Mdl("Nova Derin", "🧠", true, "Zor sorular, ödev, uzun metin analizi, kod yazma, planlama.", "Daha yavaş ama daha akıllı.", "gemini-2.5-pro"),
-    Mdl("Nova Ses", "🎙", true, "Eller serbest konuşma, araba kullanırken kısa sesli cevaplar.", "Telefonun konuşma tanıma ve seslendirmesiyle çalışır.", "gemini-2.5-flash"),
-    Mdl("Nova Göz", "📷", true, "Fotoğraftan yazı okuma, nesne tanıma, soru çözme.", "Kamera veya galeriden resim gönder.", "gemini-2.5-flash"),
-    Mdl("Nova Nota", "🎵", false, "Ruh haline göre şarkı önerisi, çal/durdur komutları.", "Müzik uygulamasını kontrol eder.", "gemini-2.5-flash"),
-    Mdl("Nova Eller", "🤖", false, "Uygulama açma, ayar değiştirme, arka planda iş yapma.", "Erişilebilirlik Servisi gerektirir.", "gemini-2.5-pro"),
-    Mdl("Nova Köprü", "💻", false, "Bilgisayarda uygulama açma, dosya bulma, takvim.", "QR ile telefon-bilgisayar eşleşmesi.", "gemini-2.5-flash"),
-    Mdl("Nova Anı", "📒", false, "Seni tanıması: adın, tercihlerin, tekrarlayan işlerin.", "Veriler yalnızca cihazda kalır.", "gemini-2.5-flash"))
+    Mdl("Nova Sohbet", "💬", true, "Günlük konuşma, hızlı soru-cevap, mesaj yazma, çeviri.", "Hızlı ve ucuz. Ana ekran bununla açılır.", "oto-flash"),
+    Mdl("Nova Derin", "🧠", true, "Zor sorular, ödev, uzun metin analizi, kod yazma, planlama.", "Daha yavaş ama daha akıllı.", "oto-pro"),
+    Mdl("Nova Ses", "🎙", true, "Eller serbest konuşma, araba kullanırken kısa sesli cevaplar.", "Telefonun konuşma tanıma ve seslendirmesiyle çalışır.", "oto-flash"),
+    Mdl("Nova Göz", "📷", true, "Fotoğraftan yazı okuma, nesne tanıma, soru çözme.", "Kamera veya galeriden resim gönder.", "oto-flash"),
+    Mdl("Nova Nota", "🎵", false, "Ruh haline göre şarkı önerisi, çal/durdur komutları.", "Müzik uygulamasını kontrol eder.", "oto-flash"),
+    Mdl("Nova Eller", "🤖", false, "Uygulama açma, ayar değiştirme, arka planda iş yapma.", "Erişilebilirlik Servisi gerektirir.", "oto-pro"),
+    Mdl("Nova Köprü", "💻", false, "Bilgisayarda uygulama açma, dosya bulma, takvim.", "QR ile telefon-bilgisayar eşleşmesi.", "oto-flash"),
+    Mdl("Nova Anı", "📒", false, "Seni tanıması: adın, tercihlerin, tekrarlayan işlerin.", "Veriler yalnızca cihazda kalır.", "oto-flash"))
 
 fun sys(chip: String) = "Sen $chip, kullanıcının telefonundaki Türkçe asistansın. Kendini $chip olarak tanıt. " +
     "Kısa, net ve samimi cevap ver. Telefonu veya uygulamaları kontrol edemediğini gerekirse dürüstçe söyle."
 
-class Msg(val who: String, val text: String, val me: Boolean)
+class Msg(val who: String, val text: String, val me: Boolean, val col: Color = Color.Unspecified)
 class Sess {
     val lines = mutableStateListOf<Pair<Boolean, String>>()
     val hist = mutableListOf<Turn>()
@@ -71,3 +74,4 @@ class Sess {
     val chat = mapOf("A" to mutableListOf<Turn>(), "B" to mutableListOf<Turn>())
 }
 enum class Scr { Key, Home, Chat, Models, Set }
+

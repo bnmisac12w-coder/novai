@@ -28,19 +28,25 @@ class Prefs(ctx: Context) {
 
     var keyA by mutableStateOf(sp.getString("kA", "") ?: "")
     var keyB by mutableStateOf(sp.getString("kB", "") ?: "")
-    var modelA by mutableStateOf(sp.getString("mA", "gemini-2.5-flash") ?: "gemini-2.5-flash")
-    var modelB by mutableStateOf(sp.getString("mB", "gemini-2.5-pro") ?: "gemini-2.5-pro")
-    var chip by mutableStateOf(sp.getString("chip", "NOVA") ?: "NOVA")
+    var modelA by mutableStateOf(sp.getString("mA2", "oto-flash") ?: "oto-flash")
+    var modelB by mutableStateOf(sp.getString("mB2", "oto-pro") ?: "oto-pro")
+    var nameA by mutableStateOf(sp.getString("nA", "NOVA") ?: "NOVA")
+    var nameB by mutableStateOf(sp.getString("nB", "ASENA") ?: "ASENA")
+    var colA by mutableStateOf(sp.getInt("cA", 3))
+    var colB by mutableStateOf(sp.getInt("cB", 1))
+    var active by mutableStateOf(sp.getString("act", "A") ?: "A")
     var speak by mutableStateOf(sp.getBoolean("spk", true))
 
     fun save() {
-        sp.edit().putString("kA", keyA).putString("kB", keyB).putString("mA", modelA)
-            .putString("mB", modelB).putString("chip", chip).putBoolean("spk", speak).apply()
+        sp.edit().putString("kA", keyA).putString("kB", keyB).putString("mA2", modelA)
+            .putString("mB2", modelB).putString("nA", nameA).putString("nB", nameB)
+            .putInt("cA", colA).putInt("cB", colB).putString("act", active)
+            .putBoolean("spk", speak).apply()
     }
 
     fun wipe() {
         sp.edit().clear().apply()
-        keyA = ""; keyB = ""; modelA = "gemini-2.5-flash"; modelB = "gemini-2.5-pro"
+        keyA = ""; keyB = ""; modelA = "oto-flash"; modelB = "oto-pro"
     }
 }
 

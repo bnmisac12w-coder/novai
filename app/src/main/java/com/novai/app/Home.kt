@@ -48,7 +48,7 @@ import kotlin.math.*
     var scr by remember { mutableStateOf(if (p.keyA.isEmpty()) Scr.Key else Scr.Home) }
     val ss = remember { Sess() }
     BackHandler(scr != Scr.Home && scr != Scr.Key) { scr = Scr.Home }
-    val acc = CHIPS[p.chip] ?: CHIPS.getValue("NOVA")
+    val acc = p.colorOf(p.active)
     Box(Modifier.fillMaxSize().background(BG)) {
         when (scr) {
             Scr.Key -> KeyScreen(p, acc) { scr = Scr.Home }
@@ -123,7 +123,7 @@ import kotlin.math.*
         val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
         scope.launch {
             try {
-                val a = Gemini.chat(p.keyA, p.modelA, sys(p.chip), (ss.hist + turn).takeLast(12))
+                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active)), (ss.hist + turn).takeLast(12))
                 ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))
                 ss.lines.add(false to a); state = 0
                 if (p.speak) v.say(a, { state = 2 }, { state = 0 })
@@ -151,11 +151,11 @@ import kotlin.math.*
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
-                T(p.chip.chunked(1).joinToString(" ") + "  ⌄", 22, TX, 4f, true, Modifier.clickable { menu = true })
+                T(p.nameOf(p.active).chunked(1).joinToString(" ") + "  ⌄", 22, acc, 4f, true, Modifier.clickable { menu = true })
                 DropdownMenu(menu, { menu = false }) {
-                    CHIPS.keys.forEach { c ->
-                        DropdownMenuItem(text = { T(c, 16, CHIPS.getValue(c), 3f, true) },
-                            onClick = { p.chip = c; p.save(); ss.hist.clear(); menu = false })
+                    listOf("A", "B").forEach { c ->
+                        DropdownMenuItem(text = { T(p.nameOf(c), 16, p.colorOf(c), 3f, true) },
+                            onClick = { p.active = c; p.save(); ss.hist.clear(); menu = false })
                     }
                 }
             }
@@ -186,3 +186,4 @@ import kotlin.math.*
         }
     }
 }
+

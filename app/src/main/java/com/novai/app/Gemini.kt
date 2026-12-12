@@ -51,9 +51,28 @@ object Gemini {
             .filter { it.startsWith("gemini") }
     }
 
+    private val cache = HashMap<String, List<String>>()
+    private fun ver(n: String): Double =
+        Regex("gemini-(\\d+(?:\\.\\d+)?)").find(n)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+
+    /** "oto-flash" / "oto-pro" ise hesabındaki en yeni uygun modeli seçer. */
+    suspend fun resolve(key: String, model: String): String {
+        if (!model.startsWith("oto")) return model
+        val pro = model.contains("pro")
+        val list = cache[key] ?: listModels(key).also { cache[key] = it }
+        val bad = listOf("image", "tts", "live", "audio", "embed", "robotics", "computer", "learnlm", "aqa", "customtools", "thinking", "exp")
+        val ok = list.filter { n -> bad.none { n.contains(it) } }
+        fun best(type: String, lite: Boolean) = ok.filter { it.contains("-$type") && it.contains("lite") == lite }
+            .maxByOrNull { ver(it) * 10 - (if (it.contains("preview")) 0.5 else 0.0) }
+        val r = if (pro) best("pro", false) ?: best("flash", false) ?: best("flash", true)
+                else best("flash", false) ?: best("flash", true) ?: best("pro", false)
+        return r ?: throw GeminiException("Uygun model bulunamadı. Ayarlar'dan model adını elle yaz.")
+    }
+
     suspend fun chat(key: String, model: String, system: String, turns: List<Turn>): String =
         withContext(Dispatchers.IO) {
             if (key.isBlank()) throw GeminiException("Bu API için anahtar yok. Ayarlar'dan ekle.")
+            val mdl = resolve(key, model)
             val contents = JSONArray()
             turns.forEach { t ->
                 val parts = JSONArray()
@@ -66,7 +85,7 @@ object Gemini {
             val body = JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("contents", contents).toString()
-            val (c, s) = net("models/$model:generateContent", key, body)
+            val (c, s) = net("models/$mdl:generateContent", key, body)
             if (c != 200) throw GeminiException(errMsg(s), c)
             val parts = JSONObject(s).optJSONArray("candidates")?.optJSONObject(0)
                 ?.optJSONObject("content")?.optJSONArray("parts")

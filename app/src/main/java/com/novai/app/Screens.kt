@@ -58,13 +58,13 @@ import kotlin.math.*
             val h = ss.chat.getValue(s)
             val key = if (s == "A") p.keyA else p.keyB
             val model = if (s == "A") p.modelA else p.modelB
-            val label = "API ${if (s == "A") 1 else 2} · $model"
-            ss.msgs.add(Msg(label, "…", false)); val idx = ss.msgs.lastIndex
+            val label = p.nameOf(s); val mc = p.colorOf(s)
+            ss.msgs.add(Msg(label, "…", false, mc)); val idx = ss.msgs.lastIndex
             scope.launch {
                 try {
-                    val a = Gemini.chat(key, model, sys(p.chip), (h + Turn("user", t)).takeLast(16))
-                    h.add(Turn("user", t)); h.add(Turn("model", a)); ss.msgs[idx] = Msg(label, a, false)
-                } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false) }
+                    val a = Gemini.chat(key, model, sys(label), (h + Turn("user", t)).takeLast(16))
+                    h.add(Turn("user", t)); h.add(Turn("model", a)); ss.msgs[idx] = Msg(label, a, false, mc)
+                } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false, mc) }
             }
         }
     }
@@ -72,10 +72,11 @@ import kotlin.math.*
     Column(Modifier.fillMaxSize()) {
         Top("SOHBET", acc, back)
         Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            listOf("A" to "API 1", "B" to "API 2", "AB" to "İkisi birlikte").forEach { (m, l) ->
+            listOf("A" to p.nameOf("A"), "B" to p.nameOf("B"), "AB" to "İkisi birlikte").forEach { (m, l) ->
                 val sh = RoundedCornerShape(12.dp)
-                Box(Modifier.weight(1f).clip(sh).border(1.dp, if (mode == m) acc else LINE, sh)
-                    .clickable { mode = m }.padding(10.dp), Alignment.Center) { T(l, 13, if (mode == m) acc else MU) }
+                val tc = if (m == "AB") acc else p.colorOf(m)
+                Box(Modifier.weight(1f).clip(sh).border(1.dp, if (mode == m) tc else LINE, sh)
+                    .clickable { mode = m }.padding(10.dp), Alignment.Center) { T(l, 13, if (mode == m) tc else tc.copy(alpha = .6f), bold = mode == m) }
             }
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), state = ls,
@@ -84,7 +85,7 @@ import kotlin.math.*
                 Box(Modifier.fillMaxWidth(), if (m.me) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
                         .background(if (m.me) Color(0xFF16402D) else CARD).padding(12.dp)) {
-                        if (!m.me) T(m.who, 11, acc, 1f)
+                        if (!m.me) T(m.who, 12, if (m.col == Color.Unspecified) acc else m.col, 2f, true)
                         T(m.text, 15)
                     }
                 }
@@ -114,7 +115,7 @@ import kotlin.math.*
                         listOf("A", "B").forEach { s ->
                             val used = (if (s == "A") p.modelA else p.modelB) == m.gem
                             Box(Modifier.weight(1f)) {
-                                Btn(if (used) "API ${if (s == "A") 1 else 2} ✓" else "API ${if (s == "A") 1 else 2} için seç", acc, !used) {
+                                Btn(if (used) "${p.nameOf(s)} ✓" else "${p.nameOf(s)} için seç", p.colorOf(s), !used) {
                                     if (s == "A") p.modelA = m.gem else p.modelB = m.gem; p.save()
                                 }
                             }
@@ -126,25 +127,47 @@ import kotlin.math.*
     }
 }
 
+@Composable fun SlotEditor(title: String, name: String, onName: (String) -> Unit, c: Int, onC: (Int) -> Unit,
+                           k: String, onK: (String) -> Unit, m: String, onM: (String) -> Unit) {
+    val col = PALETTE[c.coerceIn(0, 3)].second
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
+        .border(1.dp, LINE, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        T(title, 12, col, 3f, true)
+        T("ADI", 12, MU, 2f); Field(name, onName, "Örn. NOVA", col)
+        T("RENK", 12, MU, 2f)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PALETTE.forEachIndexed { i, (_, cc) ->
+                Box(Modifier.size(44.dp).clip(CircleShape).background(cc)
+                    .then(if (i == c) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                    .clickable { onC(i) })
+            }
+        }
+        T("GEMINI ANAHTARI", 12, MU, 2f); Field(k, onK, "API anahtarı", col, pw = true)
+        T("MODEL (oto-flash ve oto-pro kendi seçer)", 12, MU, 2f); Field(m, onM, "oto-flash", col)
+    }
+}
+
 @Composable fun Settings(p: Prefs, acc: Color, back: () -> Unit, wiped: () -> Unit) {
     var kA by remember { mutableStateOf(p.keyA) }; var mA by remember { mutableStateOf(p.modelA) }
     var kB by remember { mutableStateOf(p.keyB) }; var mB by remember { mutableStateOf(p.modelB) }
+    var nA by remember { mutableStateOf(p.nameA) }; var nB by remember { mutableStateOf(p.nameB) }
+    var cA by remember { mutableIntStateOf(p.colA) }; var cB by remember { mutableIntStateOf(p.colB) }
     var saved by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Top("AYARLAR", acc, back)
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp), Arrangement.spacedBy(10.dp)) {
-            T("GEMINI ANAHTARI · API 1", 12, acc, 3f); Field(kA, { kA = it }, "API 1 anahtarı", acc, pw = true)
-            T("API 1 MODEL ADI", 12, acc, 3f); Field(mA, { mA = it }, "gemini-2.5-flash", acc)
-            T("GEMINI ANAHTARI · API 2", 12, acc, 3f); Field(kB, { kB = it }, "API 2 anahtarı (isteğe bağlı)", acc, pw = true)
-            T("API 2 MODEL ADI", 12, acc, 3f); Field(mB, { mB = it }, "gemini-2.5-pro", acc)
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp), Arrangement.spacedBy(14.dp)) {
+            SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, kA, { kA = it }, mA, { mA = it })
+            SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, kB, { kB = it }, mB, { mB = it })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Cevapları sesli oku", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.speak, { p.speak = it; p.save() })
             }
             Btn("Kaydet", acc) {
                 p.keyA = Gemini.clean(kA); p.keyB = Gemini.clean(kB)
-                p.modelA = mA.trim().ifEmpty { "gemini-2.5-flash" }; p.modelB = mB.trim().ifEmpty { "gemini-2.5-pro" }
+                p.modelA = mA.trim().ifEmpty { "oto-flash" }; p.modelB = mB.trim().ifEmpty { "oto-pro" }
+                p.nameA = nA.trim().ifEmpty { "NOVA" }.take(12); p.nameB = nB.trim().ifEmpty { "ASENA" }.take(12)
+                p.colA = cA; p.colB = cB
                 p.save(); saved = "Kaydedildi."
             }
             if (saved.isNotEmpty()) T(saved, 13, MU)
