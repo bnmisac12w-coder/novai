@@ -50,13 +50,13 @@ class Voice(private val ctx: Context) {
 
     init { tts?.language = Locale("tr", "TR") }
 
-    fun say(t: String, onStart: () -> Unit, onDone: () -> Unit) {
+    fun say(t: String, started: () -> Unit, finished: () -> Unit) {
         tts?.language = Locale("tr", "TR")
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = onStart()
-            override fun onDone(id: String?) = onDone()
+            override fun onStart(utteranceId: String?) { started() }
+            override fun onDone(utteranceId: String?) { finished() }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) = onDone()
+            override fun onError(utteranceId: String?) { finished() }
         })
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "nova")
     }
