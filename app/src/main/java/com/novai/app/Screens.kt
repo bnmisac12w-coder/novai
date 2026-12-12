@@ -40,18 +40,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
-@Composable fun Chat(p: Prefs, ss: Sess, acc: Color, back: () -> Unit) {
+@Composable fun Chat(p: Prefs, ss: Sess, v: Voice, acc: Color, back: () -> Unit) {
     var mode by remember { mutableStateOf("A") }
     var input by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val ls = rememberLazyListState()
-    LaunchedEffect(ss.msgs.size) { if (ss.msgs.isNotEmpty()) ls.animateScrollToItem(ss.msgs.lastIndex) }
+    val list = if (mode == "G") ss.group else ss.msgs
+    LaunchedEffect(list.size, mode) { if (list.isNotEmpty()) ls.animateScrollToItem(list.lastIndex) }
 
     fun send() {
         val t = input.trim(); if (t.isEmpty()) return
+        if (mode == "G") {
+            input = ""; ss.group.add(Msg("Kullanıcı", t, true))
+            scope.launch { groupTurn(p, ss, v, "A", true); groupTurn(p, ss, v, "B", true) }
+            return
+        }
         input = ""; ss.msgs.add(Msg("Sen", t, true))
         val slots = if (mode == "AB") listOf("A", "B") else listOf(mode)
         slots.forEach { s ->
@@ -62,7 +69,7 @@ import kotlin.math.*
             ss.msgs.add(Msg(label, "…", false, mc)); val idx = ss.msgs.lastIndex
             scope.launch {
                 try {
-                    val a = Gemini.chat(key, model, sys(label), (h + Turn("user", t)).takeLast(16),
+                    val a = Gemini.chat(key, model, sys(label, p.traitOf(s)), (h + Turn("user", t)).takeLast(16),
                         onDelta = { d -> ss.msgs[idx] = Msg(label, d, false, mc) })
                     h.add(Turn("user", t)); h.add(Turn("model", a)); ss.msgs[idx] = Msg(label, a, false, mc)
                 } catch (e: Exception) { ss.msgs[idx] = Msg(label, "⚠ " + (e.message ?: "Hata"), false, mc) }
@@ -73,16 +80,20 @@ import kotlin.math.*
     Column(Modifier.fillMaxSize()) {
         Top("SOHBET", acc, back)
         Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            listOf("A" to p.nameOf("A"), "B" to p.nameOf("B"), "AB" to "İkisi birlikte").forEach { (m, l) ->
+            listOf("A" to p.nameOf("A"), "B" to p.nameOf("B"), "AB" to "Birlikte", "G" to "Grup").forEach { (m, l) ->
                 val sh = RoundedCornerShape(12.dp)
-                val tc = if (m == "AB") acc else p.colorOf(m)
+                val tc = if (m == "AB" || m == "G") acc else p.colorOf(m)
                 Box(Modifier.weight(1f).clip(sh).border(1.dp, if (mode == m) tc else LINE, sh)
                     .clickable { mode = m }.padding(10.dp), Alignment.Center) { T(l, 13, if (mode == m) tc else tc.copy(alpha = .6f), bold = mode == m) }
             }
         }
+        if (mode == "G") Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Ben yokken de konuşsunlar", 13, MU, mod = Modifier.weight(1f))
+            Switch(ss.auto, { ss.auto = it })
+        }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), state = ls,
             contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(ss.msgs) { m ->
+            items(list) { m ->
                 Box(Modifier.fillMaxWidth(), if (m.me) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
                         .background(if (m.me) Color(0xFF16402D) else CARD).padding(12.dp)) {
@@ -128,7 +139,48 @@ import kotlin.math.*
     }
 }
 
+/** Grup sohbetinde bir yapay zekânın sırası. 0 = konuştu, 1 = sessiz kaldı, 2 = hata. */
+suspend fun groupTurn(p: Prefs, ss: Sess, v: Voice, s: String, forced: Boolean): Int {
+    val me = p.nameOf(s); val other = p.nameOf(if (s == "A") "B" else "A")
+    val log = ss.group.takeLast(20).joinToString("\n") { "${it.who}: ${it.text}" }
+    val empty = ss.group.isEmpty()
+    val ask = "Bu WhatsApp tarzı 3 kişilik bir grup: sen ($me), $other ve Kullanıcı. " +
+        (if (empty) "Konuşma henüz başlamadı.\n" else "Şu ana kadarki konuşma:\n$log\n") +
+        (if (forced || empty) "\nSıra sende: grupta kısa bir mesaj yaz (1-2 cümle)."
+         else "\nCanın isterse $other'a ya da Kullanıcı'ya kısa bir mesaj yaz (1-2 cümle). Söyleyecek bir şeyin yoksa sadece SESSİZ yaz.") +
+        " Sadece mesajın metnini yaz, başına ad ekleme."
+    return try {
+        var t = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(me, p.traitOf(s)), listOf(Turn("user", ask)))
+        if (!forced && !empty && t.trim().uppercase().startsWith("SESS")) 1
+        else {
+            t = t.removePrefix("$me:").trim()
+            ss.group.add(Msg(me, t, false, p.colorOf(s)))
+            if (p.speak) v.add(t, p.voiceOf(s), p.keyOf(s), p.gvoice, {}, {})
+            0
+        }
+    } catch (e: Exception) {
+        ss.group.add(Msg(me, "⚠ " + (e.message ?: "Hata"), false, p.colorOf(s))); 2
+    }
+}
+
+/** Uygulama açıkken yapay zekâlar kendi aralarında arada bir konuşur (en çok 30 mesaj). */
+suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
+    var last = "B"; var n = 0
+    while (ss.auto && n < 30) {
+        delay(15000L + kotlin.random.Random.nextInt(20000))
+        if (!ss.auto) break
+        val s = if (last == "A") "B" else "A"
+        last = s
+        when (groupTurn(p, ss, v, s, false)) {
+            0 -> n++
+            2 -> { ss.auto = false; return }
+        }
+    }
+    ss.auto = false
+}
+
 @Composable fun SlotEditor(title: String, name: String, onName: (String) -> Unit, c: Int, onC: (Int) -> Unit,
+                           vo: Int, onVo: (Int) -> Unit,
                            k: String, onK: (String) -> Unit, m: String, onM: (String) -> Unit) {
     val col = PALETTE[c.coerceIn(0, 3)].second
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
@@ -143,8 +195,18 @@ import kotlin.math.*
                     .clickable { onC(i) })
             }
         }
+        T("SES", 12, MU, 2f)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VOICE_LABELS.forEachIndexed { i, l ->
+                val sh = RoundedCornerShape(12.dp)
+                Box(Modifier.weight(1f).clip(sh).border(1.dp, if (i == vo) col else LINE, sh)
+                    .clickable { onVo(i) }.padding(vertical = 10.dp), Alignment.Center) {
+                    T(l, 12, if (i == vo) col else MU, bold = i == vo)
+                }
+            }
+        }
         T("GEMINI ANAHTARI", 12, MU, 2f); Field(k, onK, "API anahtarı", col, pw = true)
-        T("MODEL (oto-flash ve oto-pro kendi seçer)", 12, MU, 2f); Field(m, onM, "oto-flash", col)
+        T("MODEL (oto-flash = ücretsiz hızlı model)", 12, MU, 2f); Field(m, onM, "oto-flash", col)
     }
 }
 
@@ -153,22 +215,27 @@ import kotlin.math.*
     var kB by remember { mutableStateOf(p.keyB) }; var mB by remember { mutableStateOf(p.modelB) }
     var nA by remember { mutableStateOf(p.nameA) }; var nB by remember { mutableStateOf(p.nameB) }
     var cA by remember { mutableIntStateOf(p.colA) }; var cB by remember { mutableIntStateOf(p.colB) }
+    var vA by remember { mutableIntStateOf(p.voiceA) }; var vB by remember { mutableIntStateOf(p.voiceB) }
     var saved by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Top("AYARLAR", acc, back)
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp), Arrangement.spacedBy(14.dp)) {
-            SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, kA, { kA = it }, mA, { mA = it })
-            SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, kB, { kB = it }, mB, { mB = it })
+            SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, vA, { vA = it }, kA, { kA = it }, mA, { mA = it })
+            SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, vB, { vB = it }, kB, { kB = it }, mB, { mB = it })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Cevapları sesli oku", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.speak, { p.speak = it; p.save() })
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("Gemini sesleri (daha doğal)", 15, TX, mod = Modifier.weight(1f))
+                Switch(p.gvoice, { p.gvoice = it; p.save() })
+            }
             Btn("Kaydet", acc) {
                 p.keyA = Gemini.clean(kA); p.keyB = Gemini.clean(kB)
-                p.modelA = mA.trim().ifEmpty { "oto-flash" }; p.modelB = mB.trim().ifEmpty { "oto-pro" }
+                p.modelA = mA.trim().ifEmpty { "oto-flash" }; p.modelB = mB.trim().ifEmpty { "oto-flash" }
                 p.nameA = nA.trim().ifEmpty { "NOVA" }.take(12); p.nameB = nB.trim().ifEmpty { "ASENA" }.take(12)
-                p.colA = cA; p.colB = cB
+                p.colA = cA; p.colB = cB; p.voiceA = vA; p.voiceB = vB
                 p.save(); saved = "Kaydedildi."
             }
             if (saved.isNotEmpty()) T(saved, 13, MU)

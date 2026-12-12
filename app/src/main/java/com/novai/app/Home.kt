@@ -47,13 +47,14 @@ import kotlin.math.*
 @Composable fun App(p: Prefs, v: Voice) {
     var scr by remember { mutableStateOf(if (p.keyA.isEmpty()) Scr.Key else Scr.Home) }
     val ss = remember { Sess() }
+    LaunchedEffect(ss.auto) { if (ss.auto) groupLoop(p, ss, v) }
     BackHandler(scr != Scr.Home && scr != Scr.Key) { scr = Scr.Home }
     val acc = p.colorOf(p.active)
     Box(Modifier.fillMaxSize().background(BG)) {
         when (scr) {
             Scr.Key -> KeyScreen(p, acc) { scr = Scr.Home }
             Scr.Home -> Home(p, v, ss, acc) { scr = it }
-            Scr.Chat -> Chat(p, ss, acc) { scr = Scr.Home }
+            Scr.Chat -> Chat(p, ss, v, acc) { scr = Scr.Home }
             Scr.Models -> Models(p, acc) { scr = Scr.Home }
             Scr.Set -> Settings(p, acc, { scr = Scr.Home }, { scr = Scr.Key })
         }
@@ -128,13 +129,13 @@ import kotlin.math.*
             val tail = text.substring(from)
             val end = if (final) tail.length
                 else Regex("""[.!?]\s|\n""").findAll(tail).lastOrNull()?.range?.last?.plus(1) ?: 0
-            if (end > 0) { v.add(tail.substring(0, end), { state = 2 }, { state = 0 }); spoken = from + end }
+            if (end > 0) { v.add(tail.substring(0, end), p.voiceOf(p.active), p.keyOf(p.active), p.gvoice, { state = 2 }, { state = 0 }); spoken = from + end }
         }
         val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
         scope.launch {
             try {
                 var li = -1
-                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active)),
+                val a = Gemini.chat(p.keyOf(p.active), p.modelOf(p.active), sys(p.nameOf(p.active), p.traitOf(p.active)),
                     (ss.hist + turn).takeLast(12),
                     onDelta = { t -> if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t; flush(t, false) })
                 ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))

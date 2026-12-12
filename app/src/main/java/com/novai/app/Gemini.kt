@@ -12,6 +12,8 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+class Pcm(val rate: Int, val data: ByteArray)
+
 class GeminiException(msg: String, val code: Int = 0) : Exception(msg)
 
 /** role: "user" veya "model"; image: base64 JPEG (isteğe bağlı) */
@@ -140,6 +142,46 @@ object Gemini {
             if (c != 200) throw GeminiException(errMsg(s), c)
             sb.toString().trim().ifEmpty { "(boş cevap)" }
         }
+
+    @Volatile var ttsBlockedUntil = 0L
+    private val ttsModels = HashMap<String, String>()
+
+    private fun ttsModel(key: String): String? {
+        ttsModels[key]?.let { return it }
+        val (c, s) = call("models?pageSize=200", key, null)
+        if (c != 200) return null
+        val a = JSONObject(s).optJSONArray("models") ?: return null
+        val names = (0 until a.length()).map { a.getJSONObject(it).getString("name").removePrefix("models/") }
+            .filter { it.startsWith("gemini") && it.contains("tts") && !it.contains("pro") }
+        val m = names.maxByOrNull { ver(it) * 10 + (if (it.contains("lite")) 0.5 else 0.0) }
+        if (m != null) ttsModels[key] = m
+        return m
+    }
+
+    private fun ttsBody(voice: String, text: String, alt: Boolean): String {
+        val vc = if (alt) JSONObject().put("voice", voice)
+                 else JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))
+        return JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", vc))).toString()
+    }
+
+    /** Gemini ses modeliyle konuşma üretir (bloklar, arka plan iş parçacığında çağır). Olmazsa null. */
+    fun ttsPcm(key: String, voice: String, text: String): Pcm? {
+        if (System.currentTimeMillis() < ttsBlockedUntil) return null
+        try {
+            val model = ttsModel(key)
+            if (model == null) { ttsBlockedUntil = System.currentTimeMillis() + 60000; return null }
+            var r = call("models/$model:generateContent", key, ttsBody(voice, text, false))
+            if (r.first == 400) r = call("models/$model:generateContent", key, ttsBody(voice, text, true))
+            if (r.first != 200) { ttsBlockedUntil = System.currentTimeMillis() + 60000; return null }
+            val inl = JSONObject(r.second).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                ?.optJSONArray("parts")?.optJSONObject(0)?.optJSONObject("inlineData") ?: return null
+            val rate = Regex("rate=(\\d+)").find(inl.optString("mimeType"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+            return Pcm(rate, Base64.decode(inl.optString("data"), Base64.DEFAULT))
+        } catch (e: Exception) { return null }
+    }
 
     fun b64(b: Bitmap): String {
         val sc = if (b.width > 1280) Bitmap.createScaledBitmap(b, 1280, b.height * 1280 / b.width, true) else b

@@ -51,6 +51,10 @@ fun Prefs.nameOf(s: String) = if (s == "A") nameA else nameB
 fun Prefs.colorOf(s: String) = PALETTE[(if (s == "A") colA else colB).coerceIn(0, 3)].second
 fun Prefs.keyOf(s: String) = if (s == "A") keyA else keyB
 fun Prefs.modelOf(s: String) = if (s == "A") modelA else modelB
+fun Prefs.voiceOf(s: String) = if (s == "A") voiceA else voiceB
+fun Prefs.traitOf(s: String) = if (s == "A") "Neşeli, esprili ve meraklısın." else "Sakin, düşünceli ve hafif alaycısın."
+val VOICES = listOf("Kore", "Aoede", "Puck", "Charon")
+val VOICE_LABELS = listOf("Kadın 1", "Kadın 2", "Erkek 1", "Erkek 2")
 
 class Mdl(val name: String, val ic: String, val on: Boolean, val strengths: String, val desc: String, val gem: String)
 val CATALOG = listOf(
@@ -63,7 +67,7 @@ val CATALOG = listOf(
     Mdl("Nova Köprü", "💻", false, "Bilgisayarda uygulama açma, dosya bulma, takvim.", "QR ile telefon-bilgisayar eşleşmesi.", "oto-flash"),
     Mdl("Nova Anı", "📒", false, "Seni tanıması: adın, tercihlerin, tekrarlayan işlerin.", "Veriler yalnızca cihazda kalır.", "oto-flash"))
 
-fun sys(chip: String) = "Sen $chip, kullanıcının telefonundaki Türkçe asistansın. Kendini $chip olarak tanıt. " +
+fun sys(chip: String, trait: String = "") = "Sen $chip, kullanıcının telefonundaki Türkçe asistansın. Kendini $chip olarak tanıt. $trait " +
     "Kısa, net ve samimi cevap ver. Telefonu veya uygulamaları kontrol edemediğini gerekirse dürüstçe söyle."
 
 class Msg(val who: String, val text: String, val me: Boolean, val col: Color = Color.Unspecified)
@@ -71,6 +75,8 @@ class Sess {
     val lines = mutableStateListOf<Pair<Boolean, String>>()
     val hist = mutableListOf<Turn>()
     val msgs = mutableStateListOf<Msg>()
+    val group = mutableStateListOf<Msg>()
+    var auto by mutableStateOf(false)
     val chat = mapOf("A" to mutableListOf<Turn>(), "B" to mutableListOf<Turn>())
 }
 enum class Scr { Key, Home, Chat, Models, Set }
