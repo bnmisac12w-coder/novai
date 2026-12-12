@@ -1,5 +1,6 @@
 package com.novai.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -62,7 +63,7 @@ class Prefs(ctx: Context) {
 }
 
 class Voice(private val ctx: Context) {
-    private var tts: TextToSpeech? = TextToSpeech(ctx) { }
+    private var tts: TextToSpeech? = null
     private var rec: SpeechRecognizer? = null
     private class Item(val gen: Int, val text: String, val voice: Int, val fut: Future<Pcm?>)
     private val latches = ConcurrentHashMap<String, CountDownLatch>()
@@ -75,13 +76,11 @@ class Voice(private val ctx: Context) {
     @Volatile private var cbIdle: () -> Unit = {}
 
     init {
-        tts?.language = Locale("tr", "TR")
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { latches.remove(utteranceId)?.countDown() }
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { latches.remove(utteranceId)?.countDown() }
-        })
+        // Önce Google'ın kendi ses motorunu dene (üretici motorlarından çok daha doğal), yoksa varsayılana dön.
+        tts = TextToSpeech(ctx, TextToSpeech.OnInitListener { st ->
+            if (st == TextToSpeech.SUCCESS) setup()
+            else tts = TextToSpeech(ctx, TextToSpeech.OnInitListener { setup() })
+        }, "com.google.android.tts")
         Thread {
             while (true) {
                 val item = q.take()
@@ -97,6 +96,16 @@ class Voice(private val ctx: Context) {
                 if (item.gen == gen.get() && pending.decrementAndGet() <= 0) { pending.set(0); cbIdle() }
             }
         }.apply { isDaemon = true; start() }
+    }
+
+    private fun setup() {
+        tts?.language = Locale("tr", "TR")
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { latches.remove(utteranceId)?.countDown() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { latches.remove(utteranceId)?.countDown() }
+        })
     }
 
     private fun play(p: Pcm, g: Int) {
@@ -152,30 +161,44 @@ class Voice(private val ctx: Context) {
     fun stopSpeak() = reset()
 
     /** Ana iş parçacığında çağır. onEnd(hata): hata null ise sorun yok. */
-    fun listen(onText: (String) -> Unit, onEnd: (String?) -> Unit) {
+    fun listen(onText: (String) -> Unit, onEnd: (String?) -> Unit, onPartial: (String) -> Unit = {}) {
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onEnd("Bu telefonda konuşma tanıma yok."); return }
         rec?.destroy()
-        rec = SpeechRecognizer.createSpeechRecognizer(ctx)
+        val google = ComponentName("com.google.android.googlequicksearchbox",
+            "com.google.android.voicesearch.serviceapi.GoogleRecognitionService")
+        val hasGoogle = try { ctx.packageManager.getServiceInfo(google, 0); true } catch (e: Exception) { false }
+        rec = if (hasGoogle) SpeechRecognizer.createSpeechRecognizer(ctx, google) else SpeechRecognizer.createSpeechRecognizer(ctx)
         rec?.setRecognitionListener(object : RecognitionListener {
             override fun onResults(b: Bundle?) {
                 b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onText)
                 onEnd(null)
             }
+            override fun onPartialResults(b: Bundle?) {
+                b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial)
+            }
             override fun onError(e: Int) {
-                onEnd(if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) null
-                      else "Mikrofon hatası ($e)")
+                onEnd(when (e) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "Seni anlayamadım, tekrar söyler misin?"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Ses duymadım."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mikrofon izni yok."
+                    else -> "Mikrofon hatası ($e)"
+                })
             }
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onPartialResults(b: Bundle?) {}
             override fun onEvent(t: Int, b: Bundle?) {}
         })
         rec?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR"))
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500))
     }
 
     fun stopListen() { rec?.stopListening() }

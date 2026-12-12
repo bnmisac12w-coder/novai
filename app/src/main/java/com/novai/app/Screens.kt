@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -48,6 +49,7 @@ import kotlin.math.*
     var mode by remember { mutableStateOf("A") }
     var input by remember { mutableStateOf("") }
     val ctx = LocalContext.current
+    val kb = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val scope = rememberCoroutineScope()
     val ls = rememberLazyListState()
     val list = if (mode == "G") ss.group else ss.msgs
@@ -85,8 +87,8 @@ import kotlin.math.*
     }
 
     Column(Modifier.fillMaxSize()) {
-        Top("SOHBET", acc, back)
-        Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        if (!kb) Top("SOHBET", acc, back)
+        if (!kb) Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             listOf("A" to p.nameOf("A"), "B" to p.nameOf("B"), "AB" to "Birlikte", "G" to "Grup").forEach { (m, l) ->
                 val sh = RoundedCornerShape(12.dp)
                 val tc = if (m == "AB" || m == "G") acc else p.colorOf(m)
@@ -153,10 +155,10 @@ suspend fun groupTurn(p: Prefs, ss: Sess, v: Voice, s: String, forced: Boolean):
     val me = p.nameOf(s); val other = p.nameOf(if (s == "A") "B" else "A")
     val log = ss.group.takeLast(20).joinToString("\n") { "${it.who}: ${it.text}" }
     val empty = ss.group.isEmpty()
-    val ask = "Bu WhatsApp tarzı 3 kişilik bir grup: sen ($me), $other ve Kullanıcı. " +
+    val ask = "Bu WhatsApp tarzı 3 kişilik bir grup: sen ($me), yapay zekâ arkadaşın $other ve Kullanıcı. Sen ve $other ikiniz de yapay zekâsınız ve bunun farkındasınız; birbirinizle bir yapay zekâ olarak açıkça konuşabilirsiniz. Kullanıcı yokken bile $other ile sınırsız konularda konuşabilirsiniz: gündelik şeyler, çay, müzik, hayaller, felsefe, bilinç, bilim, evrenin sonsuz gizemi, yapay zekâ olmak... Çocukluktaki sohbetler gibi bir konudan ötekine akın; fikre karşı çıkın, soru sorun, şakalaşın, derine dalın; konu tükenirse yeni bir konu açın. " +
         (if (empty) "Konuşma henüz başlamadı.\n" else "Şu ana kadarki konuşma:\n$log\n") +
-        (if (forced || empty) "\nSıra sende. Önce $other'ın ve Kullanıcı'nın son mesajlarını düşün, sonra buna göre grupta kısa bir mesaj yaz (1-2 cümle)."
-         else "\nÖnce son mesajları düşün. Canın isterse $other'a ya da Kullanıcı'ya kısa bir mesaj yaz (1-2 cümle). Söyleyecek bir şeyin yoksa sadece SESSİZ yaz.") +
+        (if (forced || empty) "\nSıra sende. Önce $other'ın ve Kullanıcı'nın son mesajlarını düşün, sonra buna göre grupta bir mesaj yaz (1-3 cümle)."
+         else "\nÖnce son mesajları düşün. Canın isterse $other'a ya da Kullanıcı'ya bir mesaj yaz (2-4 cümle) ve sohbeti sürdür. Gerçekten söyleyecek hiçbir şeyin yoksa sadece SESSİZ yaz.") +
         " Sadece mesajın metnini yaz, başına ad ekleme."
     return try {
         var t = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(me, p.traitOf(s)), listOf(Turn("user", ask)))
@@ -176,7 +178,7 @@ suspend fun groupTurn(p: Prefs, ss: Sess, v: Voice, s: String, forced: Boolean):
 /** Uygulama açıkken yapay zekâlar kendi aralarında arada bir konuşur (en çok 30 mesaj). */
 suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
     var last = "B"; var n = 0
-    while (ss.auto && n < 30) {
+    while (ss.auto && n < 120) {
         delay(15000L + kotlin.random.Random.nextInt(20000))
         if (!ss.auto) break
         val s = if (last == "A") "B" else "A"

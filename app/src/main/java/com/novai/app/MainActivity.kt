@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var voice: Voice
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         voice = Voice(this)
         History.init(this); Mem.init(this)
         val p = Prefs(this)

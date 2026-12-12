@@ -173,9 +173,20 @@ object Gemini {
         try {
             val model = ttsModel(key)
             if (model == null) { ttsBlockedUntil = System.currentTimeMillis() + 45000; Status.tts = "Gemini ses modeli bulunamadı, telefon sesi kullanılıyor."; return null }
-            var r = call("models/$model:generateContent", key, ttsBody(voice, text, false))
-            if (r.first == 400) r = call("models/$model:generateContent", key, ttsBody(voice, text, true))
-            if (r.first != 200) { ttsBlockedUntil = System.currentTimeMillis() + 45000; Status.tts = "Gemini sesi çalışmadı (${r.first}): ${errMsg(r.second).take(90)}. Bir süre telefon sesi kullanılacak."; return null }
+            var alt = false
+            var r = call("models/$model:generateContent", key, ttsBody(voice, text, alt))
+            if (r.first == 400) { alt = true; r = call("models/$model:generateContent", key, ttsBody(voice, text, alt)) }
+            var daily = false
+            if (r.first == 429) {
+                daily = r.second.contains("PerDay", true)
+                val m = Regex("retry in ([0-9.]+)s|\"retryDelay\":\\s*\"([0-9.]+)s\"").find(r.second)
+                val wait = m?.let { x -> x.groupValues[1].ifEmpty { x.groupValues[2] }.toDoubleOrNull() } ?: 8.0
+                if (!daily && wait <= 15.0) {
+                    Thread.sleep((wait * 1000).toLong() + 500)
+                    r = call("models/$model:generateContent", key, ttsBody(voice, text, alt))
+                }
+            }
+            if (r.first != 200) { ttsBlockedUntil = System.currentTimeMillis() + (if (daily) 600000 else 45000); Status.tts = (if (r.first == 429) "Gemini ses kotası doldu (429)" else "Gemini sesi çalışmadı (${r.first})") + ": ${errMsg(r.second).take(90)}. Bir süre telefon sesi kullanılacak."; return null }
             val inl = JSONObject(r.second).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
                 ?.optJSONArray("parts")?.optJSONObject(0)?.optJSONObject("inlineData") ?: return null
             val rate = Regex("rate=(\\d+)").find(inl.optString("mimeType"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000

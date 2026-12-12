@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,7 +51,7 @@ import kotlin.math.*
     LaunchedEffect(ss.auto) { if (ss.auto) groupLoop(p, ss, v) }
     BackHandler(scr != Scr.Home && scr != Scr.Key) { scr = Scr.Home }
     val acc = p.colorOf(p.active)
-    Box(Modifier.fillMaxSize().background(BG)) {
+    Box(Modifier.fillMaxSize().background(BG).statusBarsPadding().navigationBarsPadding().imePadding()) {
         when (scr) {
             Scr.Key -> KeyScreen(p, acc) { scr = Scr.Home }
             Scr.Home -> Home(p, v, ss, acc) { scr = it }
@@ -116,6 +117,7 @@ import kotlin.math.*
     var menu by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     val col = if (state == 1) WARN else acc
+    val kb = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(p.active) { runCatching { Gemini.resolve(p.keyOf(p.active), p.modelOf(p.active)) } }
 
     fun ask(q: String, img: String? = null) {
@@ -130,7 +132,7 @@ import kotlin.math.*
             val from = spoken.coerceAtMost(text.length)
             val tail = text.substring(from)
             val end = if (final) tail.length
-                else if (tail.length < (if (from == 0) 1 else 150)) 0
+                else if (tail.length < (if (from == 0) 60 else 260)) 0
                 else Regex("""[.!?]\s|\n""").findAll(tail).lastOrNull()?.range?.last?.plus(1) ?: 0
             if (end > 0) { v.add(tail.substring(0, end), p.voiceOf(sl), p.keyOf(sl), p.gvoice, { state = 2 }, { state = 0 }); spoken = from + end }
         }
@@ -158,7 +160,7 @@ import kotlin.math.*
     }
     fun startListen() {
         listening = true; v.stopSpeak()
-        v.listen({ ask(it) }, { err -> listening = false; if (err != null) ss.lines.add(false to "⚠ $err") })
+        v.listen({ text = ""; ask(it) }, { err -> listening = false; if (err != null) ss.lines.add(false to "⚠ $err") }, { part -> text = part })
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) startListen() else ss.lines.add(false to "⚠ Mikrofon izni gerekli.")
@@ -193,7 +195,7 @@ import kotlin.math.*
             Box(Modifier.clickable { go(Scr.Models) }.padding(8.dp)) { Ic("grid", TX, 24.dp) }
             Box(Modifier.clickable { go(Scr.Set) }.padding(8.dp)) { Ic("gear", TX, 24.dp) }
         }
-        Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(280.dp)) }
+        Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(if (kb) 100.dp else 280.dp)) }
         val label = when { state == 1 -> "DÜŞÜNÜYOR"; state == 2 -> "KONUŞUYOR"; listening -> "DİNLİYOR"; else -> "HAZIR" }
         T(label, 14, col, 6f, center = true, mod = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), Arrangement.Bottom) {
