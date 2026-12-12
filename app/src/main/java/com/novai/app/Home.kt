@@ -1,0 +1,188 @@
+package com.novai.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+import kotlin.math.*
+
+/* ---------- uygulama ---------- */
+@Composable fun App(p: Prefs, v: Voice) {
+    var scr by remember { mutableStateOf(if (p.keyA.isEmpty()) Scr.Key else Scr.Home) }
+    val ss = remember { Sess() }
+    BackHandler(scr != Scr.Home && scr != Scr.Key) { scr = Scr.Home }
+    val acc = CHIPS[p.chip] ?: CHIPS.getValue("NOVA")
+    Box(Modifier.fillMaxSize().background(BG)) {
+        when (scr) {
+            Scr.Key -> KeyScreen(p, acc) { scr = Scr.Home }
+            Scr.Home -> Home(p, v, ss, acc) { scr = it }
+            Scr.Chat -> Chat(p, ss, acc) { scr = Scr.Home }
+            Scr.Models -> Models(p, acc) { scr = Scr.Home }
+            Scr.Set -> Settings(p, acc, { scr = Scr.Home }, { scr = Scr.Key })
+        }
+    }
+}
+
+@Composable fun KeyScreen(p: Prefs, acc: Color, done: () -> Unit) {
+    var k by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var raw by remember { mutableStateOf("") }
+    var force by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun accept(key: String) { p.keyA = key; p.save(); done() }
+    Column(Modifier.fillMaxSize().padding(26.dp), Arrangement.Center) {
+        T("N O V A I", 34, TX, 4f, true)
+        Spacer(Modifier.height(10.dp))
+        T("Başlamak için Gemini API anahtarını gir. Anahtar sadece bu telefonda saklanır.", 15, MU)
+        Spacer(Modifier.height(24.dp))
+        Field(k, { k = it }, "API anahtarı", acc, pw = true)
+        Spacer(Modifier.height(14.dp))
+        Btn(if (busy) "Kontrol ediliyor..." else "Devam et", acc) {
+            val key = Gemini.clean(k)
+            if (key.isEmpty()) { msg = "Anahtar boş." }
+            else if (!busy) {
+                busy = true; msg = ""; raw = ""; force = false
+                scope.launch {
+                    try { Gemini.listModels(key); accept(key) }
+                    catch (e: Exception) {
+                        val code = (e as? GeminiException)?.code ?: -1
+                        raw = e.message ?: ""
+                        msg = when (code) {
+                            -1 -> "İnternete ulaşılamadı."
+                            400 -> "Anahtar Google tarafından kabul edilmedi. Doğru kopyaladığından emin ol."
+                            403 -> "Anahtar geçerli görünüyor ama bu hizmete erişim kapalı."
+                            429 -> "Anahtar geçerli, kullanım sınırına takılmış."
+                            else -> "Beklenmeyen hata ($code)."
+                        }
+                        if (code == 429) accept(key) else force = true
+                    }
+                    busy = false
+                }
+            }
+        }
+        if (msg.isNotEmpty()) { Spacer(Modifier.height(12.dp)); T(msg, 14, WARN) }
+        if (raw.isNotEmpty()) T(raw, 11, MU, mod = Modifier.padding(top = 4.dp))
+        if (force) {
+            Spacer(Modifier.height(14.dp))
+            Btn("Yine de kaydet ve devam et", acc, true) { val key = Gemini.clean(k); if (key.isNotEmpty()) accept(key) }
+        }
+    }
+}
+
+@Composable fun Home(p: Prefs, v: Voice, ss: Sess, acc: Color, go: (Scr) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableIntStateOf(0) }
+    var text by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    val col = if (state == 1) WARN else acc
+
+    fun ask(q: String, img: String? = null) {
+        if (q.isBlank() && img == null) return
+        ss.lines.add(true to q.ifBlank { "📷 Resim" })
+        state = 1
+        val turn = Turn("user", q.ifBlank { "Bu resimde ne var? Kısaca anlat." }, img)
+        scope.launch {
+            try {
+                val a = Gemini.chat(p.keyA, p.modelA, sys(p.chip), (ss.hist + turn).takeLast(12))
+                ss.hist.add(Turn("user", turn.text)); ss.hist.add(Turn("model", a))
+                ss.lines.add(false to a); state = 0
+                if (p.speak) v.say(a, { state = 2 }, { state = 0 })
+            } catch (e: Exception) { ss.lines.add(false to "⚠ " + (e.message ?: "Hata")); state = 0 }
+        }
+    }
+    fun startListen() {
+        listening = true; v.stopSpeak()
+        v.listen({ ask(it) }, { err -> listening = false; if (err != null) ss.lines.add(false to "⚠ $err") })
+    }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) startListen() else ss.lines.add(false to "⚠ Mikrofon izni gerekli.")
+    }
+    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { b ->
+        if (b != null) { val q = text; text = ""; ask(q, Gemini.b64(b)) }
+    }
+    val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) {
+            val o = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val b = ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+            if (b != null) { val q = text; text = ""; ask(q, Gemini.b64(b)) }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                T(p.chip.chunked(1).joinToString(" ") + "  ⌄", 22, TX, 4f, true, Modifier.clickable { menu = true })
+                DropdownMenu(menu, { menu = false }) {
+                    CHIPS.keys.forEach { c ->
+                        DropdownMenuItem(text = { T(c, 16, CHIPS.getValue(c), 3f, true) },
+                            onClick = { p.chip = c; p.save(); ss.hist.clear(); menu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            T("💬", 22, mod = Modifier.clickable { go(Scr.Chat) }.padding(8.dp))
+            T("▦", 22, mod = Modifier.clickable { go(Scr.Models) }.padding(8.dp))
+            T("⚙", 22, mod = Modifier.clickable { go(Scr.Set) }.padding(8.dp))
+        }
+        Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(280.dp)) }
+        val label = when { state == 1 -> "DÜŞÜNÜYOR"; state == 2 -> "KONUŞUYOR"; listening -> "DİNLİYOR"; else -> "HAZIR" }
+        T(label, 14, col, 6f, center = true, mod = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), Arrangement.Bottom) {
+            val l = ss.lines.takeLast(6)
+            l.forEachIndexed { i, (u, t) ->
+                val m = Modifier.fillMaxWidth().alpha(0.3f + 0.7f * (i + 1) / l.size).padding(top = 8.dp)
+                if (u) T(t.uppercase(), 13, MU, mod = m, center = true) else T(t, 18, TX, mod = m, center = true)
+            }
+        }
+        Row(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            RoundBtn("🖼", acc) { gal.launch("image/*") }
+            Field(text, { text = it }, "Yaz...", acc, Modifier.weight(1f), send = { val q = text; text = ""; ask(q) })
+            RoundBtn("📷", acc) { cam.launch(null) }
+            RoundBtn(if (listening) "⏹" else "🎙", acc, listening) {
+                if (listening) v.stopListen()
+                else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListen()
+                else perm.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+}
