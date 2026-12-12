@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Novai" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#060B09</item>
+        <item name="android:statusBarColor">#060B09</item>
+        <item name="android:navigationBarColor">#060B09</item>
+    </style>
+</resources>
