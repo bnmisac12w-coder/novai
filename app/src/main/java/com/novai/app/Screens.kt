@@ -75,7 +75,7 @@ import kotlin.math.*
                     "Önce $other'ın cevabını düşün: katılıyorsan kısaca söyle, eksik ya da yanlış bulduğun yeri düzelt, kendi bakış açını ekle. Aynı şeyleri tekrar etme."
                 try {
                     val a = Gemini.chat(p.keyOf(s), p.modelOf(s), sys(label, p.traitOf(s)), (h + Turn("user", ask)).takeLast(16),
-                        onDelta = { d -> ss.msgs[idx] = Msg(label, cleanReply(d), false, mc) })
+                        onDelta = { d -> ss.msgs[idx] = Msg(label, cleanReply(d), false, mc) }, search = true)
                     val shown = Mem.absorb(a)
                     if (s == slots.first()) Actions.runAll(ctx, a).forEach { ss.msgs.add(Msg("Sistem", "› $it", false, mc)) }
                     h.add(Turn("user", ask)); h.add(Turn("model", shown)); ss.msgs[idx] = Msg(label, shown, false, mc)
@@ -246,6 +246,7 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
                 Switch(p.gvoice, { p.gvoice = it; p.save() })
             }
             if (Status.tts.isNotEmpty()) T(Status.tts, 12, MU)
+            if (Status.engine.isNotEmpty()) T(Status.engine, 12, MU)
             Btn("Kaydet", acc) {
                 p.keyA = Gemini.clean(kA); p.keyB = Gemini.clean(kB)
                 p.modelA = mA.trim().ifEmpty { "oto-flash" }; p.modelB = mB.trim().ifEmpty { "oto-flash" }

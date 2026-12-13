@@ -99,7 +99,7 @@ object Gemini {
 
     /** Cevabı akış halinde alır: onDelta o ana kadarki tüm metinle çağrılır (ana iş parçacığında). */
     suspend fun chat(key: String, model: String, system: String, turns: List<Turn>,
-                     onDelta: ((String) -> Unit)? = null): String =
+                     onDelta: ((String) -> Unit)? = null, search: Boolean = false): String =
         withContext(Dispatchers.IO) {
             if (key.isBlank()) throw GeminiException("Bu API için anahtar yok. Ayarlar'dan ekle.")
             val mdl = resolve(key, model)
@@ -113,19 +113,20 @@ object Gemini {
                 contents.put(JSONObject().put("role", t.role).put("parts", parts))
             }
             val level = if (mdl.contains("pro")) "LOW" else "MINIMAL"
-            fun body(think: Boolean): String {
+            fun body(think: Boolean, srch: Boolean): String {
                 val o = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                     .put("contents", contents)
                 if (think) o.put("generationConfig",
                     JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", level)))
+                if (srch) o.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
                 return o.toString()
             }
             val sb = StringBuilder()
-            fun run(think: Boolean): Pair<Int, String> {
+            fun run(think: Boolean, srch: Boolean): Pair<Int, String> {
                 sb.clear()
                 return try {
-                    stream("models/$mdl:streamGenerateContent?alt=sse", key, body(think)) { j ->
+                    stream("models/$mdl:streamGenerateContent?alt=sse", key, body(think, srch)) { j ->
                         val parts = runCatching {
                             JSONObject(j).optJSONArray("candidates")?.optJSONObject(0)
                                 ?.optJSONObject("content")?.optJSONArray("parts")
@@ -137,8 +138,12 @@ object Gemini {
                 } catch (e: Exception) { throw GeminiException("İnternete ulaşılamadı: ${e.message}", -1) }
             }
             var think = ver(mdl) >= 3.0
-            var (c, s) = run(think)
-            if (c == 400 && think && errMsg(s).contains("thinking", true)) { think = false; val r = run(false); c = r.first; s = r.second }
+            var srch = search
+            var (c, s) = run(think, srch)
+            if (c == 400 && srch && errMsg(s).let { it.contains("search", true) || it.contains("tool", true) || it.contains("ground", true) }) {
+                srch = false; val r = run(think, false); c = r.first; s = r.second
+            }
+            if (c == 400 && think && errMsg(s).contains("thinking", true)) { think = false; val r = run(false, srch); c = r.first; s = r.second }
             if (c != 200) throw GeminiException(errMsg(s), c)
             sb.toString().trim().ifEmpty { "(boş cevap)" }
         }

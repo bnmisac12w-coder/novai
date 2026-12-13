@@ -14,6 +14,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,7 +142,7 @@ import kotlin.math.*
         scope.launch {
             try {
                 var li = -1
-                val a = Gemini.chat(p.keyOf(sl), p.modelOf(sl), sys(p.nameOf(sl), p.traitOf(sl)), (ss.hist + turn).takeLast(12),
+                val a = Gemini.chat(p.keyOf(sl), p.modelOf(sl), sys(p.nameOf(sl), p.traitOf(sl)), (ss.hist + turn).takeLast(12), search = true,
                     onDelta = { t0 ->
                         val t = cleanReply(t0)
                         if (li < 0) { ss.lines.add(false to t); li = ss.lines.lastIndex } else ss.lines[li] = false to t
@@ -195,14 +196,16 @@ import kotlin.math.*
             Box(Modifier.clickable { go(Scr.Models) }.padding(8.dp)) { Ic("grid", TX, 24.dp) }
             Box(Modifier.clickable { go(Scr.Set) }.padding(8.dp)) { Ic("gear", TX, 24.dp) }
         }
-        Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(if (kb) 100.dp else 280.dp)) }
-        val label = when { state == 1 -> "DÜŞÜNÜYOR"; state == 2 -> "KONUŞUYOR"; listening -> "DİNLİYOR"; else -> "HAZIR" }
+        Box(Modifier.fillMaxWidth(), Alignment.Center) { Orb(col, state, Modifier.size(if (kb) 170.dp else 260.dp)) }
+        val label = when { state == 1 -> "DÜŞÜNÜYOR"; state == 2 -> "KONUŞUYOR"; listening -> "DİNLİYOR"; else -> "MİKROFON KAPALI" }
         T(label, 14, col, 6f, center = true, mod = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), Arrangement.Bottom) {
-            val l = ss.lines.takeLast(6)
-            l.forEachIndexed { i, (u, t) ->
-                val m = Modifier.fillMaxWidth().alpha(0.3f + 0.7f * (i + 1) / l.size).padding(top = 8.dp)
-                if (u) T(t.uppercase(), 13, MU, mod = m, center = true) else T(t, 18, TX, mod = m, center = true)
+        val fs = rememberLazyListState()
+        LaunchedEffect(ss.lines.size) { fs.scrollToItem(0) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), state = fs, reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(ss.lines.asReversed()) { i, (u, t) ->
+                val m = Modifier.fillMaxWidth().alpha((1f - i * 0.2f).coerceAtLeast(0.3f))
+                if (u) T(t.uppercase(), 11, MU, 1f, mod = m, center = true) else T(t, 15, TX, mod = m, center = true)
             }
         }
         Row(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
