@@ -58,7 +58,7 @@ import kotlin.math.*
             Scr.Home -> Home(p, v, ss, acc) { scr = it }
             Scr.Chat -> Chat(p, ss, v, acc) { scr = Scr.Home }
             Scr.Models -> Models(p, acc) { scr = Scr.Home }
-            Scr.Set -> Settings(p, acc, { scr = Scr.Home }, { scr = Scr.Key })
+            Scr.Set -> Settings(p, acc, v, { scr = Scr.Home }, { scr = Scr.Key })
         }
     }
 }

@@ -11,7 +11,9 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        ndk { abiFilters += "arm64-v8a" }
     }
+    androidResources { noCompress += listOf("onnx", "bin") }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions {

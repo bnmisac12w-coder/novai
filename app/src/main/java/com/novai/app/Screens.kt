@@ -192,7 +192,7 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
 }
 
 @Composable fun SlotEditor(title: String, name: String, onName: (String) -> Unit, c: Int, onC: (Int) -> Unit,
-                           vo: Int, onVo: (Int) -> Unit,
+                           vo: Int, onVo: (Int) -> Unit, onPreview: (Int) -> Unit,
                            k: String, onK: (String) -> Unit, m: String, onM: (String) -> Unit) {
     val col = PALETTE[c.coerceIn(0, 3)].second
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CARD)
@@ -212,7 +212,7 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
             VOICE_LABELS.forEachIndexed { i, l ->
                 val sh = RoundedCornerShape(12.dp)
                 Box(Modifier.weight(1f).clip(sh).border(1.dp, if (i == vo) col else LINE, sh)
-                    .clickable { onVo(i) }.padding(vertical = 10.dp), Alignment.Center) {
+                    .clickable { onVo(i); onPreview(i) }.padding(vertical = 10.dp), Alignment.Center) {
                     T(l, 12, if (i == vo) col else MU, bold = i == vo)
                 }
             }
@@ -222,7 +222,7 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
     }
 }
 
-@Composable fun Settings(p: Prefs, acc: Color, back: () -> Unit, wiped: () -> Unit) {
+@Composable fun Settings(p: Prefs, acc: Color, v: Voice, back: () -> Unit, wiped: () -> Unit) {
     var kA by remember { mutableStateOf(p.keyA) }; var mA by remember { mutableStateOf(p.modelA) }
     var kB by remember { mutableStateOf(p.keyB) }; var mB by remember { mutableStateOf(p.modelB) }
     var nA by remember { mutableStateOf(p.nameA) }; var nB by remember { mutableStateOf(p.nameB) }
@@ -230,17 +230,26 @@ suspend fun groupLoop(p: Prefs, ss: Sess, v: Voice) {
     var vA by remember { mutableIntStateOf(p.voiceA) }; var vB by remember { mutableIntStateOf(p.voiceB) }
     var saved by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
+    fun preview(name: String, i: Int, key: String) {
+        v.reset()
+        v.add("Merhaba, ben ${name.ifBlank { "Nova" }}. Bu benim sesim, nasıl buldun?", i, Gemini.clean(key), p.gvoice, {}, {})
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Top("AYARLAR", acc, back)
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp), Arrangement.spacedBy(14.dp)) {
-            SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, vA, { vA = it }, kA, { kA = it }, mA, { mA = it })
-            SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, vB, { vB = it }, kB, { kB = it }, mB, { mB = it })
+            SlotEditor("1. YAPAY ZEKÂ", nA, { nA = it }, cA, { cA = it }, vA, { vA = it }, { i -> preview(nA, i, kA) }, kA, { kA = it }, mA, { mA = it })
+            SlotEditor("2. YAPAY ZEKÂ", nB, { nB = it }, cB, { cB = it }, vB, { vB = it }, { i -> preview(nB, i, kB) }, kB, { kB = it }, mB, { mB = it })
             HistoryCard(acc)
             MemoryCard(acc)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Cevapları sesli oku", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.speak, { p.speak = it; p.save() })
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("Çevrimdışı ses (Supertonic)", 15, TX, mod = Modifier.weight(1f))
+                Switch(p.offline, { p.offline = it; Offline.enabled = it; p.save() })
+            }
+            if (Status.offline.isNotEmpty()) T(Status.offline, 12, MU)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Gemini sesleri (daha doğal)", 15, TX, mod = Modifier.weight(1f))
                 Switch(p.gvoice, { p.gvoice = it; p.save() })

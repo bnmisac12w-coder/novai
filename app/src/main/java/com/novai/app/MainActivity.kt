@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         voice = Voice(this)
         History.init(this); Mem.init(this)
         val p = Prefs(this)
+        Offline.enabled = p.offline; Offline.init(applicationContext)
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { App(p, voice) } }
     }
     override fun onDestroy() { voice.close(); super.onDestroy() }
